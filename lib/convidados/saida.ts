@@ -175,7 +175,7 @@ function textoRevisao(l: LinhaTratada): string {
   return l.achados.map((a) => `${MARCA_DO_ACHADO[a.tipo]}: ${a.motivo}`).join(" | ");
 }
 
-function textoOcorrencias(l: LinhaTratada): string {
+export function textoOcorrencias(l: Pick<LinhaTratada, "ocorrencias" | "conferirDuplicidade">): string {
   const certas = l.ocorrencias.map((o) => `Id ${o.id} · ${o.grupo}`).join(" · ");
   const parciais = l.conferirDuplicidade.map((o) => `Conferir: Id ${o.id} · ${o.grupo} (nome parcial)`).join(" · ");
   return [certas, parciais].filter((t) => t !== "").join(" · ");

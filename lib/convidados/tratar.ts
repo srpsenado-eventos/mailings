@@ -168,7 +168,7 @@ function enderecoEmTexto(v: Valores): string {
   return [e.logradouro, e.numero, e.complemento, e.bairro, e.cidade, e.uf, e.cep].map((x) => (x ?? "").trim()).filter((x) => x !== "").join(", ");
 }
 
-function achadoDeRepetida(linha: number, nome: string, primeira: LinhaTratada, gravado: Valores): Achado {
+function achadoDeRepetida(linha: number, nome: string, primeira: LinhaTratada, gravado: Valores, semNomes: boolean): Achado {
   const dela = enderecoEmTexto(primeira.gravado);
   const desta = enderecoEmTexto(gravado);
   const complemento = dela === desta ? " Mesmo endereço." : ` Endereços diferem: ${dela}${SEPARADOR}${desta}`;
@@ -178,7 +178,7 @@ function achadoDeRepetida(linha: number, nome: string, primeira: LinhaTratada, g
   return {
     linha, nome, tipo: "repetida", campo: "—", valorRecebido: "",
     sugestao,
-    motivo: `Mesmo nome da linha ${primeira.linha}.${complemento}`,
+    motivo: `Mesmo ${semNomes ? "ID" : "nome"} da linha ${primeira.linha}.${complemento}`,
   };
 }
 
@@ -273,7 +273,7 @@ function tratarUma(
   };
 
   if (repeteDe !== undefined) {
-    const todos = [...achados, achadoDeRepetida(item.linha, nome, repeteDe, gravado)];
+    const todos = [...achados, achadoDeRepetida(item.linha, nome, repeteDe, gravado, ctx.semNomes)];
     // A linha repetida não consulta a base: a primeira ocorrência já traz o registro do GT.
     return {
       ...parcial, referencia: "", registroGt: "", situacao: "repetida", achados: todos, marcas: marcasDe(todos, revisoes),

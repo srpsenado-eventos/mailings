@@ -440,7 +440,7 @@ No console, só contagens.
 
 ### 17.3 Segunda leva (`--leva ids`)
 
-**Entrada.** Modelo Padrão, como hoje, com o ID na coluna "NOME COMPLETO DO CONVIDADO/ NOME POLÍTICO". Uma rodada por grupo (`--grupo`), como §16.2. Guarda contra nome: se algum valor da coluna NOME parecer nome de pessoa (duas ou mais palavras só de letras, como "Maria Silva"), o comando para sem gravar nada e diz quantas linhas e quais números de linha, sem mostrar o valor: "A coluna Nome deve trazer IDs nesta leva (spec 2026-11-08 §17)".
+**Entrada.** Modelo Padrão, como hoje, com o ID na coluna "NOME COMPLETO DO CONVIDADO/ NOME POLÍTICO". Uma rodada por grupo (`--grupo`), como §16.2. Guarda contra nome: se algum valor da coluna NOME parecer nome de pessoa (valor sem nenhum dígito é tratado como nome, como "Maria Silva" ou "Maria"; os códigos reais são numéricos, 4 dígitos, conferido em 30/11), o comando para sem gravar nada e diz quantas linhas e quais números de linha, sem mostrar o valor: "A coluna Nome deve trazer IDs nesta leva (spec 2026-11-08 §17)".
 
 **O que faz:** a curadoria de §5 e §16 em todos os campos, **menos o nome**: protocolo (conferido, ou preenchido com `--preencher-protocolo` depois do aval), limites dos Correios, regra A, "S/N", bairro da Câmara pelo CEP, CEP, cidade e UF. O ID é gravado como veio, sem curadoria de nome nem limite de 50.
 
@@ -472,7 +472,7 @@ O comando sem `--leva` continua como até 25/11 (nome e endereço juntos), para 
 
 - A opção chama-se `--leva nomes` / `--leva ids`; sem `--leva`, o comportamento de §16 fica, para não quebrar rodadas antigas.
 - A primeira leva dos deputados recebe a lista inteira (atuais e eleitos juntos) e o grupo de cada linha vem do Cargo, porque o cruzamento entre os dois grupos (Ata 14, faltas) é o objetivo da leva.
-- A guarda da segunda leva reconhece nome por "duas ou mais palavras só de letras"; ID com espaço e só letras ("ID ABC") pararia o comando, e aí a regra muda com o formato real dos IDs.
+- A guarda da segunda leva reconhece nome assim: valor sem nenhum dígito é tratado como nome (os códigos reais são numéricos, 4 dígitos, conferido em 30/11). Nome com título, apóstrofo, hífen ou de uma palavra só para o comando; "D-0001" e "1234" passam.
 - Coluna de endereço presente mas vazia não bloqueia a primeira leva (o modelo Padrão sempre traz as colunas).
 - O mesmo ID repetido na segunda leva é "Repetida na própria lista" e fica fora da importação.
 - O cargo esperado na aba Faltando sai no gênero da fonte ("Deputada Federal" pelo Tratamento da Câmara; no TSE, nas duas formas quando o gênero não vier).

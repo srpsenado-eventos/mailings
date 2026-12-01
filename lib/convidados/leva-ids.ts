@@ -1,17 +1,21 @@
+import type { OrigemLista } from "./lista";
 import type { LinhaLista } from "./tipos";
 
 /** Leva de IDs (spec 2026-11-08 §17.3): a coluna NOME traz um código, nunca o nome da pessoa. */
 export const TEXTO_LEVA_IDS = "Leva: IDs (sem nomes; duplicidade conferida na leva de nomes)";
 
-const PREFIXO_ERRO = "A coluna Nome deve trazer IDs nesta leva (spec 2026-11-08 §17)";
-const SO_LETRAS = /^\p{L}+$/u;
+export const PREFIXO_ERRO_IDS = "A coluna Nome deve trazer IDs nesta leva (spec 2026-11-08 §17)";
+export const ERRO_LEVA_IDS_CAMARA =
+  "A leva de IDs não recebe a planilha do site da Câmara (nome junto de endereço; spec 2026-11-08 §17).";
+const TEM_DIGITO = /\p{Nd}/u;
 
+/** Os códigos reais são numéricos, 4 dígitos (conferido em 30/11): valor sem nenhum dígito é tratado como nome. */
 function pareceNomeDePessoa(valor: string): boolean {
-  const palavras = valor.trim().split(/\s+/).filter((p) => p !== "");
-  return palavras.length >= 2 && palavras.every((p) => SO_LETRAS.test(p));
+  const aparado = valor.trim();
+  return aparado !== "" && !TEM_DIGITO.test(aparado);
 }
 
-/** Números de linha cujo NOME parece nome de pessoa: duas ou mais palavras, todas só de letras. */
+/** Números de linha cujo NOME parece nome de pessoa: valor preenchido sem nenhum dígito. */
 export function linhasComNome(linhas: readonly LinhaLista[]): number[] {
   return linhas.filter((l) => pareceNomeDePessoa(l.valores.NOME)).map((l) => l.linha);
 }
@@ -20,7 +24,7 @@ export function linhasComNome(linhas: readonly LinhaLista[]): number[] {
 export class ColunaNomeComNomesError extends Error {
   readonly linhas: number[];
   constructor(linhas: readonly number[]) {
-    super(`${PREFIXO_ERRO}: ${linhas.length} linha(s) (linha ${linhas.join(", ")})`);
+    super(`${PREFIXO_ERRO_IDS}: ${linhas.length} linha(s) (linha ${linhas.join(", ")})`);
     this.name = "ColunaNomeComNomesError";
     this.linhas = [...linhas];
   }
@@ -37,4 +41,9 @@ export function idsRepetidosNaLista(ids: readonly string[]): (number | undefined
     primeira.set(chave, indice);
     return undefined;
   });
+}
+
+/** A planilha do site da Câmara traz nome junto de endereço: nunca entra na leva de IDs. Devolve o motivo da recusa. */
+export function recusaDaOrigemNaLevaIds(origem: OrigemLista): string | undefined {
+  return origem === "camara" ? ERRO_LEVA_IDS_CAMARA : undefined;
 }

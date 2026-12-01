@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import * as XLSX from "xlsx";
-import { ColunaNomeComNomesError, linhasComNome, TEXTO_LEVA_IDS } from "@/lib/convidados/leva-ids";
+import {
+  ColunaNomeComNomesError, ERRO_LEVA_IDS_CAMARA, linhasComNome, recusaDaOrigemNaLevaIds, TEXTO_LEVA_IDS,
+} from "@/lib/convidados/leva-ids";
 import { lerLista, lerListaPadrao } from "@/lib/convidados/lista";
 import { gerarConferencia, gerarImportacao } from "@/lib/convidados/saida";
 import { tratarLista } from "@/lib/convidados/tratar";
@@ -8,6 +10,7 @@ import { TITULO_COLUNA_REGISTRO_GT } from "@/lib/convidados/registro-gt";
 import { ColunaFaltanteError } from "@/lib/planilha";
 import type { LinhaLista, Valores } from "@/lib/convidados/tipos";
 import { montarListaPadrao, montarModeloProdasen } from "./fixtures/convidados/montar";
+import { montarPlanilhaDaCamara } from "./fixtures/convidados/montar-camara";
 
 const VAZIO: Valores = {
   NOME: "", TRATAMENTO: "", ENDERECAMENTO: "", CARGO: "", CEP: "", LOGRADOURO: "", NUMERO: "", COMPLEMENTO: "", BAIRRO: "", CIDADE: "", UF: "",
@@ -21,9 +24,16 @@ const ENDERECO = {
 const GRUPO = "Convidados Exemplo";
 
 describe("guarda contra nome na coluna de IDs", () => {
-  test('linhasComNome acusa "Maria Silva" e aceita "D-0001", "123" e "Maria"', () => {
+  test('linhasComNome acusa todo valor sem dígito, inclusive "Maria", e aceita "D-0001" e "123"', () => {
     const linhas = [linhaDe(9, { NOME: "D-0001" }), linhaDe(10, { NOME: " Maria Silva " }), linhaDe(11, { NOME: "123" }), linhaDe(12, { NOME: "Maria" }), linhaDe(13, { NOME: "José Conceição" })];
-    expect(linhasComNome(linhas)).toEqual([10, 13]);
+    expect(linhasComNome(linhas)).toEqual([10, 12, 13]);
+  });
+  test("linhasComNome acusa nome com título, apóstrofo ou hífen e ignora vazio", () => {
+    const linhas = [
+      linhaDe(9, { NOME: "Dr. Pessoa Fictícia" }), linhaDe(10, { NOME: "Maria D'Exemplo" }),
+      linhaDe(11, { NOME: "Ana-Paula Exemplo" }), linhaDe(12, { NOME: "1234" }), linhaDe(13, { NOME: "  " }),
+    ];
+    expect(linhasComNome(linhas)).toEqual([9, 10, 11]);
   });
   test("mensagem do erro traz a contagem e as linhas, sem o valor", () => {
     const erro = new ColunaNomeComNomesError([10, 13]);
@@ -33,6 +43,20 @@ describe("guarda contra nome na coluna de IDs", () => {
     expect(erro.message).toContain("13");
     expect(erro.message).not.toContain("Maria");
     expect(erro.linhas).toEqual([10, 13]);
+  });
+});
+
+describe("planilha do site da Câmara na leva de IDs", () => {
+  test("a origem camara é recusada com a mensagem de §17", () => {
+    const lida = lerLista(montarPlanilhaDaCamara([{ nomeParlamentar: "Pedro Exemplo" }]), { colunaDeId: true });
+    expect(lida.origem).toBe("camara");
+    expect(recusaDaOrigemNaLevaIds(lida.origem)).toBe(ERRO_LEVA_IDS_CAMARA);
+    expect(ERRO_LEVA_IDS_CAMARA).toBe(
+      "A leva de IDs não recebe a planilha do site da Câmara (nome junto de endereço; spec 2026-11-08 §17).",
+    );
+  });
+  test("a origem padrao passa", () => {
+    expect(recusaDaOrigemNaLevaIds("padrao")).toBeUndefined();
   });
 });
 
@@ -80,6 +104,16 @@ describe("tratarLista na leva de IDs", () => {
     expect(r.linhas.map((l) => l.situacao)).toEqual(["novo", "repetida"]);
     expect(r.linhas[1].repeteLinha).toBe(9);
     expect(r.contagens.repetidas).toBe(1);
+    const motivo = r.linhas[1].achados.find((a) => a.tipo === "repetida")?.motivo ?? "";
+    expect(motivo.startsWith("Mesmo ID da linha 9.")).toBe(true);
+  });
+  test("sem a leva de IDs a linha repetida continua dizendo Mesmo nome", () => {
+    const r = tratarLista({
+      linhas: [linhaDe(9, { ...ENDERECO, NOME: "Pessoa Fictícia Exemplo" }), linhaDe(10, { ...ENDERECO, NOME: "Pessoa Fictícia Exemplo" })],
+      grupo: GRUPO, base: [], enderecos: [],
+    });
+    const motivo = r.linhas[1].achados.find((a) => a.tipo === "repetida")?.motivo ?? "";
+    expect(motivo.startsWith("Mesmo nome da linha 9.")).toBe(true);
   });
   test("sem a opção a rodada diz semNomes falso", () => {
     const r = tratarLista({ linhas: [linhaDe(9, { ...ENDERECO, NOME: "D-0004" })], grupo: GRUPO, base: [], enderecos: [] });
@@ -128,9 +162,21 @@ describe("saída da leva de IDs", () => {
   });
 });
 
+const RESTO = ["Órgão Fictício", "Diretor", "70165900", "Avenida Exemplo", "100", "", "Asa Sul", "Brasília", "DF"];
+const CAB_RESTO = ["ÓRGÃO", "CARGO DO CONVIDADO", "CEP", "LOGRADOURO", "NÚMERO", "COMPLEMENTO", "BAIRRO", "CIDADE", "UF"];
+
+/** Lista com a coluna NOME COMPLETO antes da coluna do código, como o modelo Padrão com o código acrescentado. */
+function listaComNomeECodigo(nomes: readonly string[]): ArrayBuffer {
+  const cab = ["NOME COMPLETO DO CONVIDADO/ NOME POLÍTICO", "Código Convidado", ...CAB_RESTO];
+  const dados = nomes.map((nome, i) => [nome, String(1001 + i), ...RESTO]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[], cab, ...dados]), "Lista de Convidados");
+  return XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+}
+
 function listaComCodigo(): ArrayBuffer {
-  const cab = ["Código Convidado", "ÓRGÃO", "CARGO DO CONVIDADO", "CEP", "LOGRADOURO", "NÚMERO", "COMPLEMENTO", "BAIRRO", "CIDADE", "UF"];
-  const dados = [["D-0020", "Órgão Fictício", "Diretor", "70165900", "Avenida Exemplo", "100", "", "Asa Sul", "Brasília", "DF"]];
+  const cab = ["Código Convidado", ...CAB_RESTO];
+  const dados = [["D-0020", ...RESTO]];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[], cab, ...dados]), "Lista de Convidados");
   return XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
@@ -148,6 +194,24 @@ describe("leitura da coluna de ID", () => {
   });
   test("sem colunaDeId a planilha com Código Convidado continua ColunaFaltanteError", () => {
     expect(() => lerLista(listaComCodigo(), { protocoloOpcional: true })).toThrow(ColunaFaltanteError);
+  });
+  test("com as duas colunas, o código vence e a coluna de nome vazia passa", () => {
+    const lida = lerLista(listaComNomeECodigo(["", ""]), { protocoloOpcional: true, colunaDeId: true });
+    expect(lida.linhas.map((l) => l.valores.NOME)).toEqual(["1001", "1002"]);
+  });
+  test("com as duas colunas, nome preenchido para a leitura com contagem e linhas, sem o valor", () => {
+    const buf = listaComNomeECodigo(["", "Pessoa Fictícia Exemplo", "Outra Pessoa Fictícia"]);
+    expect(() => lerLista(buf, { protocoloOpcional: true, colunaDeId: true })).toThrow(ColunaNomeComNomesError);
+    try {
+      lerLista(buf, { protocoloOpcional: true, colunaDeId: true });
+      expect.unreachable();
+    } catch (e) {
+      const erro = e as ColunaNomeComNomesError;
+      expect(erro.message.startsWith("A coluna Nome deve trazer IDs nesta leva (spec 2026-11-08 §17)")).toBe(true);
+      expect(erro.message).toContain("2 linha(s)");
+      expect(erro.linhas).toEqual([4, 5]);
+      expect(erro.message).not.toContain("Fictícia");
+    }
   });
   test("com colunaDeId a coluna NOME COMPLETO de sempre continua aceita", () => {
     const linhas = lerListaPadrao(montarListaPadrao([{ ...ENDERECO, NOME: "D-0030" }]), { colunaDeId: true });

@@ -2,6 +2,7 @@ import * as XLSX from "xlsx";
 import { normalizarTexto } from "@/lib/normalize";
 import { ColunaFaltanteError } from "@/lib/planilha";
 import { abaDaListaDaCamara, lerListaDaCamara } from "./camara";
+import { ColunaNomeComNomesError } from "./leva-ids";
 import { CAMPOS_MODELO, type CampoModelo, type LinhaLista, type Valores } from "./tipos";
 
 /** Quantas linhas, do topo de cada aba, são varridas à procura do cabeçalho. */
@@ -27,16 +28,34 @@ const COLUNA_DO_CAMPO: Readonly<Record<CampoModelo, string>> = {
 const texto = (v: unknown): string => String(v ?? "").trim();
 
 const PREFIXO_CODIGO = "codigo";
+/** Qualquer coluna "nome…" (nome completo, nome político) na leva de IDs. */
+const PREFIXO_COLUNA_NOME = "nome";
+
+const ehColunaDeId = (celula: string): boolean => celula.startsWith(PREFIXO_CODIGO) || celula === "id";
 
 /** Com `colunaDeId` (leva de IDs, spec 2026-11-08 §17.3), "Código Convidado" ou "Id" também valem como a coluna NOME. */
 function ehColunaDoNome(celula: string, colunaDeId: boolean): boolean {
-  if (celula.startsWith(PREFIXO_NOME)) return true;
-  return colunaDeId && (celula.startsWith(PREFIXO_CODIGO) || celula === "id");
+  return celula.startsWith(PREFIXO_NOME) || (colunaDeId && ehColunaDeId(celula));
 }
 
+/** Com `colunaDeId`, a coluna do ID vence a "nome…" quando as duas existem (§17.3). */
 function indiceDoCampo(cabecalho: string[], campo: CampoModelo, colunaDeId = false): number {
-  if (campo === "NOME") return cabecalho.findIndex((c) => ehColunaDoNome(c, colunaDeId));
-  return cabecalho.indexOf(COLUNA_DO_CAMPO[campo]);
+  if (campo !== "NOME") return cabecalho.indexOf(COLUNA_DO_CAMPO[campo]);
+  const doId = colunaDeId ? cabecalho.findIndex(ehColunaDeId) : -1;
+  return doId >= 0 ? doId : cabecalho.findIndex((c) => ehColunaDoNome(c, colunaDeId));
+}
+
+/**
+ * Leva de IDs com coluna de ID e coluna "nome…" juntas: toda coluna "nome…" tem que estar vazia.
+ * O erro diz só quantas linhas e quais, nunca o valor.
+ */
+function exigirColunaDeNomeVazia(cabecalho: string[], dados: unknown[][], primeiraLinha: number): void {
+  if (cabecalho.findIndex(ehColunaDeId) < 0) return;
+  const colunasNome = cabecalho.flatMap((c, i) => (c.startsWith(PREFIXO_COLUNA_NOME) ? [i] : []));
+  if (colunasNome.length === 0) return;
+  const temNome = (celulas: unknown[]): boolean => colunasNome.some((i) => texto(celulas[i]) !== "");
+  const comValor = dados.flatMap((celulas, i) => (temNome(celulas) ? [primeiraLinha + i] : []));
+  if (comValor.length > 0) throw new ColunaNomeComNomesError(comValor);
 }
 
 function acharCabecalho(matriz: unknown[][], colunaDeId: boolean): number {
@@ -97,6 +116,7 @@ export function lerListaPadraoComAba(buffer: ArrayBuffer, opcoes: OpcoesLeitura 
       c === "NOME" ? ROTULO_NOME : c,
     );
     if (faltantes.length > 0) throw new ColunaFaltanteError(faltantes);
+    if (colunaDeId) exigirColunaDeNomeVazia(cabecalho, matriz.slice(posicao + 1), posicao + 2);
 
     const colunaOrgao = cabecalho.indexOf("orgao");
     const linhas: LinhaLista[] = [];

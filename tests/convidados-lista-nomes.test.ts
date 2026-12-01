@@ -49,6 +49,54 @@ describe("lerListaDeNomes", () => {
       expect((e as ListaComDadoPessoalError).colunas).toEqual(["Telefone", "E-mail"]);
     }
   });
+  test("para quando a coluna Endereço tem valor", () => {
+    const buf = montar(["Nome", "Cargo", "Endereço"], [["Ana Exemplo", "Diretora", "Rua Fictícia, 1"]]);
+    try {
+      lerListaDeNomes(buf);
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(ListaComDadoPessoalError);
+      expect((e as ListaComDadoPessoalError).colunas).toEqual(["Endereço"]);
+    }
+  });
+  test("para quando Telefone celular, Fone, Número/Lote ou Correio eletrônico têm valor", () => {
+    const buf = montar(
+      ["Nome", "Cargo", "Telefone celular", "Fone", "Número/Lote", "Correio eletrônico"],
+      [["Ana Exemplo", "Diretora", "000", "111", "12", "a@exemplo.test"]],
+    );
+    try {
+      lerListaDeNomes(buf);
+      expect.unreachable();
+    } catch (e) {
+      expect((e as ListaComDadoPessoalError).colunas).toEqual(["Telefone celular", "Fone", "Número/Lote", "Correio eletrônico"]);
+    }
+  });
+  test("Nome, Cargo, Endereçamento e Recepção preenchidos não param", () => {
+    const { linhas } = lerListaDeNomes(
+      montar(["Nome completo", "Cargo do convidado", "Endereçamento", "Recepção"], [["Ana Exemplo", "Diretora", "Ao Senhor", "Sim"]]),
+    );
+    expect(linhas).toHaveLength(1);
+  });
+  test("coluna pessoal preenchida em outra aba também para a leitura", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Nome", "Cargo"], ["Ana Exemplo", "Diretora"]]), "Lista de Convidados");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[], ["Código", "CEP"], ["1001", "70000000"]]), "Endereços");
+    const buf = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+    try {
+      lerListaDeNomes(buf);
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(ListaComDadoPessoalError);
+      expect((e as ListaComDadoPessoalError).colunas).toEqual(["CEP"]);
+    }
+  });
+  test("outra aba com colunas pessoais vazias não para a leitura", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Nome", "Cargo"], ["Ana Exemplo", "Diretora"]]), "Lista de Convidados");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Código", "Telefone"], ["1001", ""]]), "Contatos");
+    const buf = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+    expect(lerListaDeNomes(buf).linhas).toHaveLength(1);
+  });
   test("sem coluna de cargo lança ColunaFaltanteError", () => {
     expect(() => lerListaDeNomes(montar(["Nome", "Outra"], [["Ana Exemplo", "x"]]))).toThrow(ColunaFaltanteError);
   });

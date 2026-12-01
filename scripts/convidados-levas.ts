@@ -14,7 +14,7 @@ import {
   textoDoProtocolo,
 } from "../lib/convidados/comando";
 import { mesmoGrupo } from "../lib/convidados/grupo";
-import { ColunaNomeComNomesError, linhasComNome, TEXTO_LEVA_IDS } from "../lib/convidados/leva-ids";
+import { ColunaNomeComNomesError, linhasComNome, recusaDaOrigemNaLevaIds, TEXTO_LEVA_IDS } from "../lib/convidados/leva-ids";
 import { type ConferenciaNomes, conferirNomes } from "../lib/convidados/leva-nomes";
 import { lerLista } from "../lib/convidados/lista";
 import { lerListaDeNomes, ListaComDadoPessoalError } from "../lib/convidados/lista-nomes";
@@ -56,12 +56,12 @@ function comData(caminho: string): string {
   return `${basename(caminho)} de ${formatarData(statSync(caminho).mtime)}`;
 }
 
-/** Troca a recusa da lista de nomes (coluna de dado pessoal preenchida) por erro de leitura, com a mesma mensagem. */
+/** Troca as recusas das guardas de §17 (dado pessoal na lista de nomes, nome na coluna de IDs) por erro de leitura. */
 function comoFalhaDeLeitura<T>(ler: () => T): T {
   try {
     return ler();
   } catch (e) {
-    if (e instanceof ListaComDadoPessoalError) throw new FalhaDeLeitura(e.message);
+    if (e instanceof ListaComDadoPessoalError || e instanceof ColunaNomeComNomesError) throw new FalhaDeLeitura(e.message);
     throw e;
   }
 }
@@ -172,9 +172,11 @@ export async function executarLevaIds(opcoes: Opcoes): Promise<void> {
   const saida = resolve(raiz, opcoes.saida);
   const caminhoLista = exigirArquivo(resolve(raiz, opcoes.lista), "Lista");
   const caminhoModelo = exigirArquivo(resolve(raiz, opcoes.modelo ?? join(saida, NOME_MODELO)), "Modelo de importação");
-  const lida = lerOuFalhar(
-    () => lerLista(lerBuffer(caminhoLista), { protocoloOpcional: opcoes.preencherProtocolo, colunaDeId: true }), "Lista",
+  const lida = comoFalhaDeLeitura(() =>
+    lerOuFalhar(() => lerLista(lerBuffer(caminhoLista), { protocoloOpcional: opcoes.preencherProtocolo, colunaDeId: true }), "Lista"),
   );
+  const recusa = recusaDaOrigemNaLevaIds(lida.origem);
+  if (recusa !== undefined) throw new FalhaDeLeitura(recusa);
   const comNome = linhasComNome(lida.linhas);
   // Guarda antes de gravar qualquer arquivo: a mensagem diz só quantas linhas e quais, nunca o valor.
   if (comNome.length > 0) throw new FalhaDeLeitura(new ColunaNomeComNomesError(comNome).message);

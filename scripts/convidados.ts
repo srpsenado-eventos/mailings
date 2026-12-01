@@ -1,14 +1,16 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, extname, join, resolve } from "node:path";
+import { readdirSync, statSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { armazemDecisoesEmArquivo, CAMINHO_DECISOES_PADRAO } from "../lib/armazem-decisoes";
+import { CAMINHO_DECISOES_PADRAO } from "../lib/armazem-decisoes";
 import {
   formatarData,
   formatarDataHora,
   grupoConhecido,
+  lerLeva,
   linhasDasContagens,
   MOTIVO_SEM_PLANILHA_DA_CAMARA,
   motivoSemDivergencias,
+  opcoesIgnoradas,
   textoDaOrigem,
   textoDasContagensDeDivergencias,
   textoDasDecisoes,
@@ -18,21 +20,36 @@ import {
 import { compararComSite } from "../lib/convidados/divergencias";
 import type { ReferenciasEleicao } from "../lib/convidados/duplicidade";
 import { lerLista, type ListaDeEntrada } from "../lib/convidados/lista";
-import { maisRecente, nomeConferencia, nomeDaPastaDaRodada, nomeDivergencias, nomeImportacao, sufixoDaData } from "../lib/convidados/rodada-nomes";
+import { nomeConferencia, nomeDivergencias, nomeImportacao, sufixoDaData } from "../lib/convidados/rodada-nomes";
 import { gerarConferencia, gerarImportacao } from "../lib/convidados/saida";
 import { gerarDivergencias } from "../lib/convidados/saida-divergencias";
 import type { MetaRodada, Rodada } from "../lib/convidados/tipos";
 import { tratarLista } from "../lib/convidados/tratar";
 import type { HistoricoDecisoes } from "../lib/decisoes";
-import { ColunaFaltanteError, lerPlanilha } from "../lib/planilha";
+import { lerPlanilha } from "../lib/planilha";
 import { lerPlanilhaEnderecos } from "../lib/planilha-enderecos";
-import { lerPlanilhaEleicao, PlanilhaEleicaoDesconhecidaError } from "../lib/planilha-eleitos";
-import type { ContatoPlanilha, DeputadoAtual, EleitoPlanilha, EnderecoEstruturado, GovernadorPlanilha } from "../lib/types";
+import type { ContatoPlanilha, EnderecoEstruturado } from "../lib/types";
+import {
+  type ArquivoDeSaida,
+  baseMaisRecente,
+  exigirArquivo,
+  FalhaDeLeitura,
+  FalhaDeUso,
+  type FonteDaCamara,
+  gravarArquivos,
+  lerBuffer,
+  lerDecisoes,
+  lerOuFalhar,
+  lerReferencias,
+  NOME_MODELO,
+  type Opcoes,
+  planilhasDaCamara,
+  type PlanilhasDaCamara,
+} from "./convidados-comum";
+import { executarLevaIds, executarLevaNomes } from "./convidados-levas";
 
-const PASTA_BASES = "Bases de comparação -PLANILHAS CONTATOS";
 const ELEITOS_PADRAO = "../GT Posse/Eleitos 2026";
 const SAIDA_PADRAO = "../GT Posse/Contatos/Tratamento - Lista de Convidados";
-const NOME_MODELO = "Modelo_Importacao_Contatos_PRODASEN.xlsx";
 
 const USO = [
   `Uso: npm run convidados -- "<lista.xlsx | deputado.xls da Câmara>" --grupo "<rótulo do grupo>"`,
@@ -40,28 +57,16 @@ const USO = [
   "  [--preencher-protocolo]   preenche Tratamento e Endereçamento vazios pela regra (só depois do aval do GT)",
   "  [--camara <deputado.xls>] planilha do site da Câmara do dia, para a planilha de divergências (Deputados Federais)",
   `  [--decisoes <json>]       registro de decisões do GT (padrão: ${CAMINHO_DECISOES_PADRAO})`,
+  "  [--leva nomes|ids]        leva de nomes (só Nome e Cargo) ou de IDs (modelo Padrão com ID no lugar do nome), spec §17",
 ].join("\n");
 
-interface Opcoes {
-  lista: string;
-  grupo: string;
-  base?: string;
-  enderecos?: string;
-  eleitos: string;
-  saida: string;
-  modelo?: string;
-  preencherProtocolo: boolean;
-  camara?: string;
-  decisoes: string;
+function lerLevaOuFalhar(valor: string | undefined): Opcoes["leva"] {
+  try {
+    return lerLeva(valor);
+  } catch (e) {
+    throw new FalhaDeUso(e instanceof Error ? e.message : String(e));
+  }
 }
-
-class FalhaDeUso extends Error {}
-
-/** Arquivo de entrada com colunas faltando; a mensagem já diz qual arquivo. */
-class FalhaDeLeitura extends Error {}
-
-const PREFIXO_TEMPORARIO_DO_EXCEL = "~$";
-const TAMANHO_DO_MOTIVO = 80;
 
 function lerArgumentos(argv: string[]): Opcoes {
   const { values, positionals } = parseArgs({
@@ -77,6 +82,7 @@ function lerArgumentos(argv: string[]): Opcoes {
       "preencher-protocolo": { type: "boolean" },
       camara: { type: "string" },
       decisoes: { type: "string" },
+      leva: { type: "string" },
     },
   });
   const lista = positionals[0];
@@ -92,109 +98,8 @@ function lerArgumentos(argv: string[]): Opcoes {
     preencherProtocolo: values["preencher-protocolo"] ?? false,
     camara: values.camara,
     decisoes: values.decisoes ?? CAMINHO_DECISOES_PADRAO,
+    leva: lerLevaOuFalhar(values.leva),
   };
-}
-
-function lerBuffer(caminho: string): ArrayBuffer {
-  const b = readFileSync(caminho);
-  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
-}
-
-function baseMaisRecente(raiz: string, prefixo: string, rotulo: string): string {
-  const pasta = join(raiz, PASTA_BASES);
-  const nome = existsSync(pasta) ? maisRecente(readdirSync(pasta), prefixo) : undefined;
-  if (!nome) throw new Error(`${rotulo} não encontrada em "${pasta}" (prefixo "${prefixo}"). Informe o caminho com a opção correspondente.`);
-  return join(pasta, nome);
-}
-
-function exigirArquivo(caminho: string, rotulo: string): string {
-  if (!existsSync(caminho)) throw new Error(`${rotulo} não encontrado: ${caminho}`);
-  return caminho;
-}
-
-/** `arquivosDeputados`: caminhos das planilhas do site da Câmara (tipo `atuais`) achadas na pasta. */
-interface ReferenciasLidas {
-  referencias: ReferenciasEleicao;
-  nomes: string[];
-  arquivosDeputados: string[];
-}
-
-function lerReferencias(pasta: string): ReferenciasLidas {
-  const deputados: DeputadoAtual[] = [];
-  const eleitos: EleitoPlanilha[] = [];
-  const governadores: GovernadorPlanilha[] = [];
-  const nomes: string[] = [];
-  const arquivosDeputados: string[] = [];
-  if (!existsSync(pasta)) return { referencias: { deputados, eleitos, governadores }, nomes, arquivosDeputados };
-  for (const nome of readdirSync(pasta)) {
-    if (![".xlsx", ".xls"].includes(extname(nome).toLowerCase())) continue;
-    // Arquivo de trava do Excel aberto ("~$Planilha.xlsx"): não é planilha.
-    if (nome.startsWith(PREFIXO_TEMPORARIO_DO_EXCEL)) continue;
-    const caminho = join(pasta, nome);
-    try {
-      const arquivo = lerPlanilhaEleicao(lerBuffer(caminho));
-      if (arquivo.tipo === "atuais") {
-        deputados.push(...arquivo.deputados);
-        arquivosDeputados.push(caminho);
-      } else if (arquivo.tipo === "governo") governadores.push(...arquivo.governadores.eleitos);
-      else eleitos.push(...arquivo.eleitos);
-      nomes.push(nome);
-    } catch (e) {
-      if (e instanceof PlanilhaEleicaoDesconhecidaError || e instanceof ColunaFaltanteError) continue;
-      // Arquivo que a leitura de planilha não consegue abrir: a rodada segue sem ele.
-      console.log(`Referência ignorada: ${nome} (${motivoCurto(e)})`);
-    }
-  }
-  return { referencias: { deputados, eleitos, governadores }, nomes, arquivosDeputados };
-}
-
-/** Primeira linha da mensagem do erro, curta; a mensagem da leitura de planilha é técnica, sem dado da planilha. */
-function motivoCurto(e: unknown): string {
-  const mensagem = (e instanceof Error ? e.message : String(e)).split(/\r?\n/)[0].trim();
-  if (mensagem === "") return "não foi possível ler a planilha";
-  return mensagem.length > TAMANHO_DO_MOTIVO ? `${mensagem.slice(0, TAMANHO_DO_MOTIVO)}…` : mensagem;
-}
-
-/** Lê um arquivo de entrada e troca a falta de colunas por uma mensagem que diz qual arquivo. */
-function lerOuFalhar<T>(ler: () => T, rotulo: string): T {
-  try {
-    return ler();
-  } catch (e) {
-    if (e instanceof ColunaFaltanteError) throw new FalhaDeLeitura(`${rotulo} não reconhecida: ${e.message}`);
-    throw e;
-  }
-}
-
-/** A planilha de `--camara` tem que ser a dos deputados em exercício do site (tipo `atuais`); outra planilha é erro claro. */
-function lerDeputadosDoSite(caminho: string): DeputadoAtual[] {
-  const rotulo = "Planilha da Câmara";
-  try {
-    const arquivo = lerPlanilhaEleicao(lerBuffer(caminho));
-    if (arquivo.tipo === "atuais") return arquivo.deputados;
-    throw new FalhaDeLeitura(`${rotulo} não reconhecida: ${basename(caminho)} não traz as colunas dos deputados em exercício do site.`);
-  } catch (e) {
-    if (e instanceof ColunaFaltanteError || e instanceof PlanilhaEleicaoDesconhecidaError) {
-      throw new FalhaDeLeitura(`${rotulo} não reconhecida: ${e.message}`);
-    }
-    throw e;
-  }
-}
-
-/**
- * Arquivo ausente, ilegível (`DecisoesIlegiveisError`) ou com outro erro de leitura vira aviso e `null`:
- * a coluna do GT diz "registro de decisões não lido" e a rodada segue (§16.6).
- */
-async function lerDecisoes(caminho: string): Promise<HistoricoDecisoes | null> {
-  const aviso = (motivo: string): null => {
-    console.log(`Aviso: registro de decisões não lido (${motivo})`);
-    return null;
-  };
-  if (!existsSync(caminho)) return aviso(`arquivo não encontrado: ${basename(caminho)}`);
-  try {
-    return await armazemDecisoesEmArquivo(caminho).ler();
-  } catch (e) {
-    return aviso(motivoCurto(e));
-  }
 }
 
 interface Caminhos {
@@ -218,29 +123,6 @@ function resolverCaminhos(opcoes: Opcoes, raiz: string): Caminhos {
   };
 }
 
-/** Planilha do site da Câmara usada nas divergências: a de `--camara` ou, sem a opção, a única reconhecida em `--eleitos`. */
-interface FonteDaCamara {
-  caminho: string;
-  deputados: readonly DeputadoAtual[];
-}
-
-/** `planilhas` conta as planilhas do site com deputados; `fonte` só existe quando é exatamente uma. */
-interface PlanilhasDaCamara {
-  planilhas: number;
-  fonte?: FonteDaCamara;
-}
-
-function planilhasDaCamara(opcoes: Opcoes, raiz: string, lidas: ReferenciasLidas): PlanilhasDaCamara {
-  if (opcoes.camara !== undefined) {
-    const caminho = exigirArquivo(resolve(raiz, opcoes.camara), "Planilha da Câmara");
-    const deputados = lerDeputadosDoSite(caminho);
-    return deputados.length > 0 ? { planilhas: 1, fonte: { caminho, deputados } } : { planilhas: 0 };
-  }
-  const { arquivosDeputados, referencias } = lidas;
-  if (arquivosDeputados.length !== 1 || referencias.deputados.length === 0) return { planilhas: arquivosDeputados.length };
-  return { planilhas: 1, fonte: { caminho: arquivosDeputados[0], deputados: referencias.deputados } };
-}
-
 interface Entradas {
   lida: ListaDeEntrada;
   base: ContatoPlanilha[];
@@ -258,7 +140,7 @@ async function lerEntradas(opcoes: Opcoes, raiz: string, caminhos: Caminhos): Pr
   const referencias = lida.origem === "camara" ? { ...lidas.referencias, deputados: [] } : lidas.referencias;
   const base = lerOuFalhar(() => lerPlanilha(lerBuffer(caminhos.base)), "Base do Contatos");
   const enderecos = lerOuFalhar(() => lerPlanilhaEnderecos(lerBuffer(caminhos.enderecos)), "Base de endereços");
-  const camara = planilhasDaCamara(opcoes, raiz, lidas);
+  const camara = planilhasDaCamara(opcoes.camara, raiz, lidas);
   const decisoes = await lerDecisoes(caminhos.decisoes);
   return { lida, base, enderecos, referencias, nomesRef: lidas.nomes, camara, decisoes };
 }
@@ -288,20 +170,6 @@ async function divergenciasDaRodada(rodada: Rodada, entradas: Entradas, ctx: Con
   const motivo = motivoSemDivergencias(ctx.grupo, entradas.lida.origem, planilhas);
   if (motivo !== undefined || fonte === undefined) return { gerada: false, motivo: motivo ?? MOTIVO_SEM_PLANILHA_DA_CAMARA };
   return montarDivergencias(rodada, fonte, ctx);
-}
-
-interface ArquivoDeSaida {
-  nome: string;
-  buffer: ArrayBuffer;
-}
-
-/** Cria a pasta da rodada (nunca sobrescreve a de outra rodada do dia) e grava os arquivos nela. */
-function gravarArquivos(saida: string, sufixo: string, arquivos: readonly ArquivoDeSaida[]): string {
-  mkdirSync(saida, { recursive: true });
-  const pasta = join(saida, nomeDaPastaDaRodada(sufixo, readdirSync(saida)));
-  mkdirSync(pasta);
-  for (const a of arquivos) writeFileSync(join(pasta, a.nome), Buffer.from(a.buffer));
-  return pasta;
 }
 
 function imprimirCabecalho(opcoes: Opcoes, entradas: Entradas, rodada: Rodada, meta: MetaRodada, caminhoDecisoes: string): void {
@@ -369,9 +237,17 @@ async function executar(opcoes: Opcoes): Promise<void> {
   imprimirRelatorio(rodada, divergencias, pasta, arquivos.map((a) => a.nome));
 }
 
+/** Sem `--leva`, a rodada de §16; com ela, a leva pedida, depois de avisar as opções que ela não usa (§17). */
+async function despachar(opcoes: Opcoes): Promise<void> {
+  if (opcoes.leva === undefined) return executar(opcoes);
+  const nomeDaLeva = opcoes.leva === "nomes" ? "leva de nomes" : "leva de IDs";
+  for (const opcao of opcoesIgnoradas(opcoes.leva, opcoes)) console.log(`Aviso: ${opcao} não se aplica à ${nomeDaLeva}; ignorada.`);
+  return opcoes.leva === "nomes" ? executarLevaNomes(opcoes) : executarLevaIds(opcoes);
+}
+
 async function principal(): Promise<number> {
   try {
-    await executar(lerArgumentos(process.argv.slice(2)));
+    await despachar(lerArgumentos(process.argv.slice(2)));
     return 0;
   } catch (e) {
     if (e instanceof FalhaDeUso) {

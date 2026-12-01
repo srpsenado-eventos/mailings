@@ -13,6 +13,7 @@ import {
   type IndiceBase,
   type ReferenciasEleicao,
 } from "./duplicidade";
+import { idsRepetidosNaLista } from "./leva-ids";
 import { tratarNome } from "./nome";
 import { REVISAO_COMPLEMENTO_REGRA_A, tratarNumero } from "./numero";
 import { LIMITES } from "./limites";
@@ -38,6 +39,7 @@ import {
 /**
  * `preencherProtocolo`: Tratamento e Endereçamento vazios são preenchidos pela regra (spec 2026-11-08 §16.3); padrão desligado.
  * `decisoes`: histórico de `.fiscal/decisoes.json` para a coluna "Registro do GT" (§16.6); `null` ou ausente = não lido.
+ * `semNomes`: leva de IDs (§17.3); o NOME é um código, gravado como veio, sem duplicidade, referência nem registro do GT.
  */
 export interface EntradaTratamento {
   linhas: readonly LinhaLista[];
@@ -47,6 +49,7 @@ export interface EntradaTratamento {
   referencias?: ReferenciasEleicao;
   preencherProtocolo?: boolean;
   decisoes?: HistoricoDecisoes | null;
+  semNomes?: boolean;
 }
 
 const SEPARADOR = " · ";
@@ -101,7 +104,7 @@ function revisoesDoEncaixe(revisao: Revisao | undefined): RevisaoDeCampo[] {
   }));
 }
 
-function curarCampos(recebido: Valores, grupo: string, preencher: boolean): Curadoria {
+function curarCampos(recebido: Valores, grupo: string, preencher: boolean, semNomes: boolean): Curadoria {
   const revisoes: RevisaoDeCampo[] = [];
   const regras: string[] = [];
   const aplicar = (campo: CampoModelo, resultado: ResultadoCampo): string => {
@@ -110,7 +113,8 @@ function curarCampos(recebido: Valores, grupo: string, preencher: boolean): Cura
     return resultado.valor;
   };
 
-  const nome = aplicar("NOME", tratarNome(recebido.NOME, grupo));
+  // Na leva de IDs o NOME é um código: sem curadoria de nome nem limite de 50 (§17.3).
+  const nome = semNomes ? recebido.NOME.trim() : aplicar("NOME", tratarNome(recebido.NOME, grupo));
   const uf = aplicar("UF", tratarUf(recebido.UF));
   const cidade = aplicar("CIDADE", tratarCidade(recebido.CIDADE));
   const cep = aplicar("CEP", tratarCep(recebido.CEP, uf));
@@ -193,6 +197,7 @@ interface ContextoDuplicidade {
   referencias: ReferenciasEleicao;
   preencherProtocolo: boolean;
   decisoes: HistoricoDecisoes | null;
+  semNomes: boolean;
 }
 
 interface ParteDaBase {
@@ -202,7 +207,11 @@ interface ParteDaBase {
   conferirDuplicidade: Ocorrencia[];
 }
 
+const FORA_DA_BASE: ParteDaBase = { situacao: "novo", achados: [], ocorrencias: [], conferirDuplicidade: [] };
+
 function tratarContraABase(linha: number, gravado: Valores, recebido: Valores, ctx: ContextoDuplicidade): ParteDaBase {
+  // Sem nome não há duplicidade a procurar: ela é conferida na leva de nomes (§17.3).
+  if (ctx.semNomes) return FORA_DA_BASE;
   const nome = gravado.NOME;
   const naBase = situacaoNaBase(nome, ctx.grupo, ctx.indice);
   const achados: Achado[] = [];
@@ -250,7 +259,7 @@ function tratarUma(
   ctx: ContextoDuplicidade,
 ): LinhaTratada {
   const recebido = item.valores;
-  const { gravado, regras, revisoes, trechoQueNaoCoube, motivoSemProtocolo } = curarCampos(recebido, ctx.grupo, ctx.preencherProtocolo);
+  const { gravado, regras, revisoes, trechoQueNaoCoube, motivoSemProtocolo } = curarCampos(recebido, ctx.grupo, ctx.preencherProtocolo, ctx.semNomes);
   const nome = gravado.NOME;
   const camposAlterados = CAMPOS_MODELO.filter((c) => gravado[c] !== recebido[c]);
 
@@ -260,7 +269,7 @@ function tratarUma(
   ];
   const parcial = {
     linha: item.linha, recebido, gravado, camposAlterados, regras, trechoQueNaoCoube,
-    referencia: referenciaCamaraTse(nome, ctx.referencias),
+    referencia: ctx.semNomes ? "" : referenciaCamaraTse(nome, ctx.referencias),
   };
 
   if (repeteDe !== undefined) {
@@ -273,7 +282,7 @@ function tratarUma(
   }
 
   const naBase = tratarContraABase(item.linha, gravado, recebido, ctx);
-  const registroGt = textoDoRegistroGt({ nome, ocorrencias: naBase.ocorrencias, grupoEscolhido: ctx.grupo, historico: ctx.decisoes });
+  const registroGt = ctx.semNomes ? "" : textoDoRegistroGt({ nome, ocorrencias: naBase.ocorrencias, grupoEscolhido: ctx.grupo, historico: ctx.decisoes });
   const faltaProtocolo = naBase.situacao === "novo" ? achadosSemProtocolo(item.linha, gravado, motivoSemProtocolo) : [];
   // Campo vazio já tem o achado de sem_protocolo; o da tabela no mesmo campo seria repetido.
   const camposVazios = new Set(faltaProtocolo.map((a) => a.campo));
@@ -317,15 +326,17 @@ export function tratarLista(entrada: EntradaTratamento): Rodada {
     referencias: entrada.referencias ?? SEM_REFERENCIAS,
     preencherProtocolo: entrada.preencherProtocolo ?? false,
     decisoes: entrada.decisoes ?? null,
+    semNomes: entrada.semNomes ?? false,
   };
-  const primeiras = repetidasNaLista(entrada.linhas.map((l) => l.valores.NOME));
+  const repetidas = ctx.semNomes ? idsRepetidosNaLista : repetidasNaLista;
+  const primeiras = repetidas(entrada.linhas.map((l) => l.valores.NOME));
   const linhas: LinhaTratada[] = [];
   entrada.linhas.forEach((item, i) => {
     const indicePrimeira = primeiras[i];
     const repeteDe = indicePrimeira === undefined ? undefined : linhas[indicePrimeira];
     linhas.push(tratarUma(item, repeteDe, ctx));
   });
-  return { grupo: entrada.grupo, preencherProtocolo: ctx.preencherProtocolo, linhas, contagens: contar(linhas) };
+  return { grupo: entrada.grupo, preencherProtocolo: ctx.preencherProtocolo, semNomes: ctx.semNomes, linhas, contagens: contar(linhas) };
 }
 
 export function textoDaSituacao(l: LinhaTratada): string {

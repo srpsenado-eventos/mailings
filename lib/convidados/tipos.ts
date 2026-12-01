@@ -94,10 +94,14 @@ export interface LinhaTratada {
   entraNoArquivo: boolean;
 }
 
-/** `preencherProtocolo` diz se a rodada preencheu Tratamento e Endereçamento vazios pela regra (spec 2026-11-08 §16.3). */
+/**
+ * `preencherProtocolo` diz se a rodada preencheu Tratamento e Endereçamento vazios pela regra (spec 2026-11-08 §16.3);
+ * `semNomes`, se foi a leva de IDs (§17.3), sem duplicidade nem registro do GT.
+ */
 export interface Rodada {
   grupo: string;
   preencherProtocolo: boolean;
+  semNomes: boolean;
   linhas: LinhaTratada[];
   contagens: {
     linhas: number;

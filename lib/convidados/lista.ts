@@ -26,16 +26,24 @@ const COLUNA_DO_CAMPO: Readonly<Record<CampoModelo, string>> = {
 
 const texto = (v: unknown): string => String(v ?? "").trim();
 
-function indiceDoCampo(cabecalho: string[], campo: CampoModelo): number {
-  if (campo === "NOME") return cabecalho.findIndex((c) => c.startsWith(PREFIXO_NOME));
+const PREFIXO_CODIGO = "codigo";
+
+/** Com `colunaDeId` (leva de IDs, spec 2026-11-08 §17.3), "Código Convidado" ou "Id" também valem como a coluna NOME. */
+function ehColunaDoNome(celula: string, colunaDeId: boolean): boolean {
+  if (celula.startsWith(PREFIXO_NOME)) return true;
+  return colunaDeId && (celula.startsWith(PREFIXO_CODIGO) || celula === "id");
+}
+
+function indiceDoCampo(cabecalho: string[], campo: CampoModelo, colunaDeId = false): number {
+  if (campo === "NOME") return cabecalho.findIndex((c) => ehColunaDoNome(c, colunaDeId));
   return cabecalho.indexOf(COLUNA_DO_CAMPO[campo]);
 }
 
-function acharCabecalho(matriz: unknown[][]): number {
+function acharCabecalho(matriz: unknown[][], colunaDeId: boolean): number {
   const limite = Math.min(matriz.length, LINHAS_PROCURADAS);
   for (let i = 0; i < limite; i++) {
     const celulas = matriz[i].map((c) => normalizarTexto(texto(c)));
-    if (celulas.some((c) => c.startsWith(PREFIXO_NOME)) && celulas.includes("cep")) return i;
+    if (celulas.some((c) => ehColunaDoNome(c, colunaDeId)) && celulas.includes("cep")) return i;
   }
   return -1;
 }
@@ -56,9 +64,13 @@ export function abasParaLer(nomes: readonly string[]): string[] {
   return [...daLista, ...demais];
 }
 
-/** Com `protocoloOpcional`, TRATAMENTO e ENDERECAMENTO podem faltar: a coluna ausente vale "" em toda linha (spec 2026-11-08 §16.3). */
+/**
+ * Com `protocoloOpcional`, TRATAMENTO e ENDERECAMENTO podem faltar: a coluna ausente vale "" em toda linha (spec 2026-11-08 §16.3).
+ * Com `colunaDeId`, a coluna do ID ("Código Convidado" ou "Id") faz as vezes da coluna NOME (leva de IDs, §17.3).
+ */
 export interface OpcoesLeitura {
   protocoloOpcional?: boolean;
+  colunaDeId?: boolean;
 }
 
 const COLUNAS_DE_PROTOCOLO: readonly CampoModelo[] = ["TRATAMENTO", "ENDERECAMENTO"];
@@ -76,11 +88,12 @@ export function lerListaPadraoComAba(buffer: ArrayBuffer, opcoes: OpcoesLeitura 
   const wb = XLSX.read(buffer, { type: "array" });
   for (const nomeAba of abasParaLer(wb.SheetNames)) {
     const matriz = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[nomeAba], { header: 1, defval: "", raw: false, range: 0 });
-    const posicao = acharCabecalho(matriz);
+    const colunaDeId = opcoes.colunaDeId ?? false;
+    const posicao = acharCabecalho(matriz, colunaDeId);
     if (posicao < 0) continue;
 
     const cabecalho = matriz[posicao].map((c) => normalizarTexto(texto(c)));
-    const faltantes = colunasObrigatorias(opcoes).filter((c) => indiceDoCampo(cabecalho, c) < 0).map((c) =>
+    const faltantes = colunasObrigatorias(opcoes).filter((c) => indiceDoCampo(cabecalho, c, colunaDeId) < 0).map((c) =>
       c === "NOME" ? ROTULO_NOME : c,
     );
     if (faltantes.length > 0) throw new ColunaFaltanteError(faltantes);
@@ -90,7 +103,7 @@ export function lerListaPadraoComAba(buffer: ArrayBuffer, opcoes: OpcoesLeitura 
     matriz.slice(posicao + 1).forEach((celulas, i) => {
       const valores = Object.fromEntries(
         CAMPOS_MODELO.map((c) => {
-          const indice = indiceDoCampo(cabecalho, c);
+          const indice = indiceDoCampo(cabecalho, c, colunaDeId);
           return [c, indice < 0 ? "" : texto(celulas[indice])];
         }),
       ) as Valores;

@@ -76,6 +76,28 @@ describe("conferirNomes: eleitos", () => {
     expect(l.naFonte).toBe("Diego Ficticio (BA) · Diego Ficticio Ramos");
   });
 
+  test("eleito com homônimo em exercício na Câmara vai para conferir e não falta", () => {
+    const deputados = [
+      ...DEPUTADOS,
+      { uf: "AL", nomeParlamentar: "Fabio Duplo", nomeCivil: "Fabio Duplo Teixeira" },
+      { uf: "AP", nomeParlamentar: "Fabio Teixeira", nomeCivil: "Fabio Duplo Teixeira" },
+    ];
+    const eleitos = [...ELEITOS, eleito("AL", "Fabio Urna", "Fabio Duplo Teixeira", "Masculino")];
+    const r = conferirNomes(entrada([["Fabio Urna", ELEITO]], { deputados, eleitos }));
+    expect(r.linhas[0].situacao).toBe("Conferir: homônimo na Câmara");
+    expect(r.linhas[0].classe).toBe("conferir");
+    const semLinha = conferirNomes(entrada([], { deputados, eleitos }));
+    expect(semLinha.faltando.some((f) => f.fonte === "TSE" && f.nome === "Fabio Urna")).toBe(false);
+  });
+
+  test("eleito do Senado não confere linha de deputado eleito nem falta", () => {
+    const eleitos = [...ELEITOS, { ...eleito("GO", "Gilda Prado", "Gilda Senadora Prado", "Feminino"), casa: "senado" as const }];
+    const r = conferirNomes(entrada([["Gilda Prado", ELEITO]], { eleitos }));
+    expect(r.linhas[0].situacao).toBe("Não está entre os eleitos do TSE");
+    expect(r.faltando.some((f) => f.nome === "Gilda Prado")).toBe(false);
+    expect(conferirNomes(entrada([], { eleitos })).faltando.some((f) => f.uf === "GO")).toBe(false);
+  });
+
   test("eleito reeleito diverge", () => {
     const l = unica("Bruno Costa", ELEITO);
     expect(l.situacao).toBe("Divergência: na lista como eleito, mas está em exercício na Câmara");

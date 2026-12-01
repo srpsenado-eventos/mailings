@@ -128,11 +128,20 @@ interface Identidade {
   eleitos: number[];
 }
 
+/** Eleito do TSE: primeiro mandato, reeleito (um só deputado em exercício é a pessoa) ou homônimo na Câmara. */
+type MandatoTse = "primeiro" | "reeleito" | "homonimo";
+
+const SITUACAO_DO_ELEITO: Readonly<Record<MandatoTse, string>> = {
+  primeiro: SITUACAO.primeiroMandato,
+  reeleito: SITUACAO.reeleitoComoEleito,
+  homonimo: SITUACAO.homonimoCamara,
+};
+
 interface Referencias {
   deputados: readonly DeputadoAtual[];
   eleitos: readonly EleitoPlanilha[];
-  /** Por eleito do TSE: é reeleito (um só deputado em exercício é a pessoa, Ata 14). */
-  reeleito: readonly boolean[];
+  /** Por eleito do TSE: em exercício na Câmara (Ata 14): nenhum deputado, um só, ou mais de um (homônimo). */
+  mandato: readonly MandatoTse[];
   /** Deputados (índices) que são um eleito reeleito. */
   deputadosReeleitos: ReadonlySet<number>;
 }
@@ -153,16 +162,16 @@ function identidadeEleito(nome: string, ref: Referencias): Identidade {
   if (tipo === "parcial") return { situacao: SITUACAO.parecidoTse, naFonte, deputados: [], eleitos: [] };
   const base = { naFonte, deputados: [], eleitos: indices };
   if (indices.length > 1) return { ...base, situacao: SITUACAO.homonimoTse };
-  return { ...base, situacao: ref.reeleito[indices[0]] ? SITUACAO.reeleitoComoEleito : SITUACAO.primeiroMandato };
+  return { ...base, situacao: SITUACAO_DO_ELEITO[ref.mandato[indices[0]]] };
 }
 
 function referencias(deputados: readonly DeputadoAtual[], eleitos: readonly EleitoPlanilha[]): Referencias {
   const emExercicio = eleitos.map((e) => deputadosEmExercicio(e, deputados));
-  const reeleito = emExercicio.map((ds) => ds.length === 1);
+  const mandato = emExercicio.map((ds): MandatoTse => (ds.length === 0 ? "primeiro" : ds.length === 1 ? "reeleito" : "homonimo"));
   const deputadosReeleitos = new Set(
     emExercicio.flatMap((ds) => (ds.length === 1 ? [deputados.indexOf(ds[0])] : [])).filter((j) => j >= 0),
   );
-  return { deputados, eleitos, reeleito, deputadosReeleitos };
+  return { deputados, eleitos, mandato, deputadosReeleitos };
 }
 
 interface Conferida {
@@ -197,7 +206,8 @@ function conferirLinha(l: LinhaDeNome, repetida: boolean, ref: Referencias, indi
 
 /**
  * Deputado que nenhuma linha de atual casou e eleito de primeiro mandato que nenhuma linha de eleito
- * casou (homônimo conta como casado: a linha já está em "Conferir"). Eleito reeleito nunca falta:
+ * casou (homônimo conta como casado: a linha já está em "Conferir"). Eleito reeleito ou homônimo na
+ * Câmara nunca falta:
  * se ausente como atual, o lado da Câmara já o aponta.
  */
 function faltantes(conferidas: readonly Conferida[], ref: Referencias, fonteCamara: string): Faltante[] {
@@ -206,7 +216,7 @@ function faltantes(conferidas: readonly Conferida[], ref: Referencias, fonteCama
   const daCamara = ref.deputados.flatMap((d, j): Faltante[] => (deputadosCasados.has(j) ? [] : [{
     nome: d.nomeParlamentar, uf: d.uf, cargoEsperado: cargoAtual(generoDoSexo(d.sexo)), grupoEsperado: GRUPO_DEPUTADOS_FEDERAIS, fonte: fonteCamara,
   }]));
-  const doTse = ref.eleitos.flatMap((e, i): Faltante[] => (ref.reeleito[i] || eleitosCasados.has(i) ? [] : [{
+  const doTse = ref.eleitos.flatMap((e, i): Faltante[] => (ref.mandato[i] !== "primeiro" || eleitosCasados.has(i) ? [] : [{
     nome: e.nomeUrna || e.nomeCompleto, uf: e.uf, cargoEsperado: cargoEleito(generoDoSexo(e.genero)), grupoEsperado: GRUPO_DEPUTADOS_ELEITOS, fonte: FONTE_TSE,
   }]));
   return [...daCamara, ...doTse];
@@ -231,7 +241,8 @@ function contar(valores: readonly string[]): [string, number][] {
 }
 
 export function conferirNomes(entrada: EntradaNomes): ConferenciaNomes {
-  const ref = referencias(entrada.deputados, entrada.eleitos);
+  // A pasta de eleitos também traz o Senado: só os eleitos da Câmara entram na leva dos deputados.
+  const ref = referencias(entrada.deputados, entrada.eleitos.filter((e) => e.casa === "camara"));
   const indice = indexarBase(entrada.base);
   const repetidas = repetidasNaLista(entrada.linhas.map((l) => l.nome));
   const conferidas = entrada.linhas.map((l, k) => conferirLinha(l, repetidas[k] !== undefined, ref, indice, entrada.decisoes));

@@ -3,6 +3,8 @@ import {
   formatarData,
   formatarDataHora,
   grupoConhecido,
+  lerLeva,
+  opcoesIgnoradas,
   linhasDasContagens,
   MOTIVO_GRUPO_NAO_E_DEPUTADOS,
   MOTIVO_LISTA_E_DO_SITE,
@@ -77,5 +79,30 @@ describe("grupo conhecido", () => {
     expect(grupoConhecido("Deputado Federal - Posse Presidencial 2027", [])).toBe(true);
     expect(grupoConhecido("Grupo Inventado", [])).toBe(false);
     expect(grupoConhecido("Grupo Inventado", [{ nome: "Pessoa Exemplo", grupo: "Outro; Grupo Inventado" }])).toBe(true);
+  });
+});
+
+describe("opção --leva (spec §17)", () => {
+  test("lerLeva aceita nomes e ids e recusa outro valor", () => {
+    expect(lerLeva(undefined)).toBeUndefined();
+    expect(lerLeva("nomes")).toBe("nomes");
+    expect(lerLeva("ids")).toBe("ids");
+    expect(() => lerLeva("enderecos")).toThrow("--leva aceita só 'nomes' ou 'ids'");
+  });
+  test("opcoesIgnoradas da leva de nomes lista --enderecos, --modelo e --preencher-protocolo passados", () => {
+    expect(opcoesIgnoradas("nomes", { preencherProtocolo: false })).toEqual([]);
+    expect(opcoesIgnoradas("nomes", { enderecos: "e.xlsx", modelo: "m.xlsx", preencherProtocolo: true, base: "b.xlsx", camara: "d.xls" }))
+      .toEqual(["--enderecos", "--modelo", "--preencher-protocolo"]);
+  });
+  test("opcoesIgnoradas da leva de ids lista --base, --enderecos e --camara passados", () => {
+    expect(opcoesIgnoradas("ids", { modelo: "m.xlsx", preencherProtocolo: true })).toEqual([]);
+    expect(opcoesIgnoradas("ids", { enderecos: "e.xlsx", modelo: "m.xlsx", preencherProtocolo: true, base: "b.xlsx", camara: "d.xls" }))
+      .toEqual(["--base", "--enderecos", "--camara"]);
+  });
+  test("textoDoComando inclui a leva", () => {
+    expect(textoDoComando({ lista: "Nomes.xlsx", grupo: "Deputados Federais", preencherProtocolo: false, leva: "nomes" }))
+      .toBe('comando: npm run convidados -- "Nomes.xlsx" --grupo "Deputados Federais" --leva nomes');
+    expect(textoDoComando({ lista: "Ids.xlsx", grupo: "Senadores", preencherProtocolo: true, leva: "ids" }))
+      .toBe('comando: npm run convidados -- "Ids.xlsx" --grupo "Senadores" --leva ids --preencher-protocolo');
   });
 });

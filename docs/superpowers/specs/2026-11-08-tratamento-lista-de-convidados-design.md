@@ -390,3 +390,89 @@ O arquivo de importação (modelo do PRODASEN) não muda: a coluna é só das pl
 - O CARGO dos eleitos fica como a lista traz ("Deputado Federal eleito"), por analogia com os senadores eleitos já cadastrados; o Fiscal compara cargo por papel e "eleito" não contradiz "Deputado Federal".
 - Coluna "Registro do GT" (16.6), três leituras da revisão de 25/11: pessoa já cadastrada em um só grupo e sem caso também recebe "sem decisão registrada" (regra do Clovis de 19/11: toda linha diz o que há registrado; só quem está em mais de um grupo ganha o prefixo "Em mais de um grupo"); pessoa nova (sem ocorrência na base) cujo caso registrado cruza o grupo escolhido mostra a decisão inteira, não só "sem decisão registrada" (é o caso do eleito que o GT já julgou contra outro grupo); arquivo de decisões ausente conta como não lido ("registro de decisões não lido"), igual ao ilegível, para um caminho errado em `--decisoes` não passar em silêncio.
 - Planilha de divergências (16.5): linha "Repetida na própria lista" não entra no casamento com o site (a repetição já está apontada na rodada; a primeira linha é a que casa); a abreviação do nome civil só é tentada quando a linha não casou ninguém pelo nome exato; com mais de uma planilha de deputados em exercício em `--eleitos`, o comando avisa e exige `--camara`.
+
+## 17. Adendo de 30/11 (duas levas: nomes sem endereço, endereço sem nomes)
+
+Decisões do Clovis em 30/11, ao receber as novas planilhas de autoridades, em respostas a perguntas feitas uma a uma. O motivo: **nenhum endereço pessoal de autoridade fica ligado ao nome dentro do Fiscal**. Quando este adendo e as seções anteriores discordam, vale o adendo.
+
+### 17.1 O que muda
+
+O tratamento de uma lista passa a ser feito em **duas levas, com dois arquivos que o Fiscal nunca junta**:
+
+1. **Primeira leva: nomes.** Planilha só com **Nome e Cargo** (sem UF, sem ID, sem endereço, telefone ou e-mail). Serve para três coisas, e só para elas:
+   - **identidade:** a pessoa é quem a planilha diz que é (nos deputados: está no `deputado.xls` do dia, se atual; está entre os eleitos do TSE, se eleito; está no grupo certo pela Ata 14);
+   - **caracteres:** o nome cabe no limite de 50 dos Correios;
+   - **conflito de grupos:** o que já está mapeado (ocorrências na `BASE GRUPOS POSSE` com os Ids, decisão vigente do GT, grupo do convite, pendência de bloqueio no Posse, Ata 14), como §16.6.
+   O Fiscal deixa de comparar a grafia do nome com o site e de propor nome nesta leva.
+2. **Segunda leva: IDs.** Planilha no modelo Padrão com **todas as colunas do PRODASEN**, mas com um **ID no lugar do nome**, na coluna NOME. É dela, e só dela, que sai a `Importacao PRODASEN`, com o ID na coluna Nome. O GT troca o ID pelo nome fora do Fiscal, antes de subir ao PRODASEN. A chave entre ID e nome nunca entra no Fiscal.
+
+A regra vale também para os deputados, cujo endereço é o funcional da Câmara (público): duas levas, como os demais (decisão do Clovis, 30/11). A exceção do endereço funcional público fica registrada na skill para outros grupos que vierem a precisar dela, mas não muda este fluxo.
+
+O que §16 já fixou continua valendo, cada parte na leva a que pertence: protocolo pela regra com aval (`--preencher-protocolo`), endereço como veio, bairro da Câmara pelo CEP, "S/N", regra A e limites dos Correios vão para a segunda leva; registro do GT por linha e conferência com o `deputado.xls` vão para a primeira.
+
+### 17.2 Primeira leva (`--leva nomes`)
+
+**Entrada.** Planilha `.xlsx` com uma aba cujo cabeçalho tem uma coluna que começa por "nome" e uma que contém "cargo" (procurado nas 30 primeiras linhas, como o modelo Padrão; a aba "Lista de Convidados" primeiro, a de orientações nunca). Outras colunas são ignoradas, **exceto** as de dado pessoal de contato: se o cabeçalho tiver LOGRADOURO, NÚMERO, COMPLEMENTO, BAIRRO, CEP, TELEFONE ou E-MAIL **com algum valor preenchido**, o comando para sem ler a lista e diz: "A lista de nomes não pode trazer endereço, telefone ou e-mail (spec 2026-11-08 §17). Separe esses dados na planilha com IDs." Coluna presente e vazia em todas as linhas é aceita.
+
+**Grupos dos deputados.** A primeira leva dos deputados recebe a lista **inteira**, com atuais e eleitos no mesmo arquivo (é o Cargo que separa, e o cruzamento entre os dois grupos é justamente o que se quer conferir). O grupo de cada linha vem do Cargo: com "eleito"/"eleita" é "Deputado Federal eleitos - Posse Presidencial 2027"; os demais, "Deputados Federais". Cargo que não é de deputado (fora de "Deputado(a) Federal", com ou sem "eleito(a)") é "Conferir: cargo fora dos grupos dos deputados". Nesta leva `--grupo` é "Deputados Federais" (ou o apelido) e cobre os dois grupos; outros grupos ganham a primeira leva quando a lista deles chegar (adendo próprio).
+
+**Identidade** (sem UF; reaproveita as regras já usadas em §16.5 e no script `comparar-tse.ts` da skill, que passa a viver em `lib/convidados/`):
+
+- **Atual** (cargo sem "eleito"): casa o deputado do `deputado.xls` do dia por `casaDeputado` (nome parlamentar ou civil igual, em qualquer UF; senão, nome civil por abreviação). Um deputado: "Confere: em exercício na Câmara". Nenhum: "Não está no deputado.xls de hoje". Mais de um: "Conferir: homônimo na Câmara".
+- **Eleito** (cargo com "eleito"): casa o eleito do TSE pelo nome de urna ou completo, iguais por `normalizarNome`; sem isso, nome completo por `nomesComAbreviacao`. Mais de um eleito: "Conferir: mais de um eleito do TSE com este nome" (sem UF, não há desempate). Nenhum firme e algum parcial (`pontuarPessoa >= 1`): "Conferir: nome parecido no TSE". Nenhum: "Não está entre os eleitos do TSE". Um eleito de primeiro mandato: "Confere: eleito, primeiro mandato".
+- **Grupo certo (Ata 14):** eleito do TSE em exercício na Câmara hoje (`deputadosEmExercicio`) é reeleito e pertence a "Deputados Federais". Linha de eleito que casou um eleito reeleito: "Divergência: na lista como eleito, mas está em exercício na Câmara". Linha de atual cujo deputado foi reeleito: "Confere: reeleito, na lista como atual".
+- **Repetida:** a mesma pessoa (mesmo nome normalizado) em mais de uma linha: "Conferir: repetida na própria lista" a partir da segunda.
+- **Faltando:** cada deputado do `deputado.xls` que nenhuma linha de atual casou e cada eleito do TSE de primeiro mandato que nenhuma linha de eleito casou vira uma linha na aba "Faltando", com o nome como na fonte, o cargo esperado no gênero e a fonte ("deputado.xls de DD/MM/AAAA" ou "TSE"). Eleito reeleito ausente da lista não é falta quando o deputado está na lista como atual.
+
+**Caracteres.** Número de caracteres do nome como veio (espaços contam) e a marca "Acima de 50" quando passa. O Fiscal não corta nem propõe nome menor.
+
+**Conflito de grupos.** Por linha, as ocorrências na base com Ids e a coluna "Registro do GT" de §16.6, com o grupo da linha (o que o Cargo decidiu) no lugar do grupo escolhido.
+
+**Entradas.** A lista (posicional), `--leva nomes`, `--grupo`, `--base` (duplicidade), `--eleitos` (pasta com o TSE e o `deputado.xls`) e `--camara` (o `deputado.xls` do dia, como §16.5), `--decisoes` e `--saida`. `--enderecos`, `--modelo` e `--preencher-protocolo` não se aplicam e, se vierem, o comando avisa e ignora. O TSE é lido no layout reconhecido por `lib/planilha-eleitos.ts` e também no layout de 09/11 (aba "Eleitos", colunas UF, Nome de urna, Nome completo, Partido, Situação), que hoje só o script da skill lê.
+
+**Saída.** `Conferencia de nomes - <grupo> - <DDMMMAAAA>.xlsx` na subpasta da rodada, sem arquivo de importação, com:
+
+- **Resumo:** lista, bases e referências usadas (com data), contagens por situação, por grupo pelo Cargo, acima de 50 caracteres, em outro grupo da base, e quantos faltam por fonte.
+- **Lista:** Linha na lista, Nome, Cargo, Grupo pelo cargo, Caracteres, Acima de 50, Situação (cor: verde "Confere", laranja "Não está"/"Divergência", amarelo "Conferir"), Na fonte (nome e UF na Câmara ou no TSE), Já no Contatos (Id · grupo), Registro do GT.
+- **Faltando:** Nome na fonte, UF, Cargo esperado, Grupo esperado, Fonte.
+
+No console, só contagens.
+
+### 17.3 Segunda leva (`--leva ids`)
+
+**Entrada.** Modelo Padrão, como hoje, com o ID na coluna "NOME COMPLETO DO CONVIDADO/ NOME POLÍTICO". Uma rodada por grupo (`--grupo`), como §16.2. Guarda contra nome: se algum valor da coluna NOME parecer nome de pessoa (valor sem nenhum dígito é tratado como nome, como "Maria Silva" ou "Maria"; os códigos reais são numéricos, 4 dígitos, conferido em 30/11), o comando para sem gravar nada e diz quantas linhas e quais números de linha, sem mostrar o valor: "A coluna Nome deve trazer IDs nesta leva (spec 2026-11-08 §17)".
+
+**O que faz:** a curadoria de §5 e §16 em todos os campos, **menos o nome**: protocolo (conferido, ou preenchido com `--preencher-protocolo` depois do aval), limites dos Correios, regra A, "S/N", bairro da Câmara pelo CEP, CEP, cidade e UF. O ID é gravado como veio, sem curadoria de nome nem limite de 50.
+
+**O que não faz:** não procura duplicidade (não há nome), não lê `--base` nem `--enderecos` (endereço de quem já existe), não monta "Registro do GT", não gera a planilha de divergências da Câmara. Toda linha com protocolo segue para a importação; as situações "Já no Contatos" não existem nesta leva, e o mesmo ID repetido é "Repetida na própria lista".
+
+**Saída.** `Importacao PRODASEN - <grupo> - <data>.xlsx` (modelo do PRODASEN, ID na coluna Nome) e `Conferencia - Lista de Convidados - <data>.xlsx` com Resumo, Simulacao, Modelo PRODASEN, Revisoes e Regras, como hoje, sem as colunas de duplicidade e registro do GT; o Resumo diz "Leva: IDs (sem nomes; duplicidade conferida na leva de nomes)".
+
+### 17.4 Sem `--leva`
+
+O comando sem `--leva` continua como até 25/11 (nome e endereço juntos), para não quebrar as rodadas antigas, mas a skill deixa de usá-lo nas listas oficiais. Decisão minha (17.7).
+
+### 17.5 Skill `listas-oficiais-convidados`
+
+- Regra nova em "O que nunca muda": o Fiscal não recebe nem analisa planilha com nome junto de endereço pessoal; endereço funcional público (Câmara, Senado, tribunais, ministérios) é exceção, mas os deputados seguem as duas levas. Lista que chegar com nome e endereço juntos não é rodada: o Clovis separa antes.
+- Rotina em duas levas no passo a passo, com os comandos de cada uma.
+- `inspecionar-lista.cjs` acusa, sem listar valores, lista com coluna de nome e alguma coluna de endereço, telefone ou e-mail preenchida, e diz em qual das duas levas o arquivo se encaixa.
+- O script `comparar-tse.ts` sai da skill: a lógica passa ao comando (17.2).
+
+### 17.6 Critérios de aceite
+
+1. Lista de nomes (fixture fictícia) com uma coluna CEP preenchida em uma linha: o comando para com a mensagem de 17.2 e não grava arquivo. Com a coluna CEP vazia em todas as linhas, roda.
+2. Fixture de nomes com `deputado.xls` e TSE fictícios: atual que casa um deputado sai "Confere: em exercício na Câmara"; atual fora do `deputado.xls` sai "Não está no deputado.xls de hoje"; eleito de primeiro mandato sai "Confere: eleito, primeiro mandato"; eleito reeleito sai "Divergência: na lista como eleito, mas está em exercício na Câmara"; dois eleitos do TSE com o mesmo nome em UFs diferentes saem "Conferir: mais de um eleito do TSE com este nome"; nome com 51 caracteres sai "Acima de 50". A aba Faltando traz o deputado do `deputado.xls` e o eleito de primeiro mandato que nenhuma linha casou.
+3. Linha de nomes com ocorrência em outro grupo da base e decisão `mesma_pessoa` vigente mostra os Ids e o texto do Registro do GT de §16.7 item 5.
+4. Lista de IDs com uma linha "Maria Silva" na coluna NOME: o comando para, diz "1 linha (linha N)" e não grava. Com IDs ("D-0001"), gera a importação com o ID na coluna Nome, sem colunas de duplicidade, e com o protocolo, a regra A e o bairro da Câmara como §16.
+5. Sem `--leva`, as rodadas de §16 continuam iguais (testes de §16 verdes).
+6. Nenhum nome ou endereço real em teste, log ou stdout; nenhum arquivo do GT no git; suíte verde, `npm run typecheck` e `npm run build` limpos.
+
+### 17.7 Decisões minhas (o Clovis pode derrubar)
+
+- A opção chama-se `--leva nomes` / `--leva ids`; sem `--leva`, o comportamento de §16 fica, para não quebrar rodadas antigas.
+- A primeira leva dos deputados recebe a lista inteira (atuais e eleitos juntos) e o grupo de cada linha vem do Cargo, porque o cruzamento entre os dois grupos (Ata 14, faltas) é o objetivo da leva.
+- A guarda da segunda leva reconhece nome assim: valor sem nenhum dígito é tratado como nome (os códigos reais são numéricos, 4 dígitos, conferido em 30/11). Nome com título, apóstrofo, hífen ou de uma palavra só para o comando; "D-0001" e "1234" passam.
+- Coluna de endereço presente mas vazia não bloqueia a primeira leva (o modelo Padrão sempre traz as colunas).
+- O mesmo ID repetido na segunda leva é "Repetida na própria lista" e fica fora da importação.
+- O cargo esperado na aba Faltando sai no gênero da fonte ("Deputada Federal" pelo Tratamento da Câmara; no TSE, nas duas formas quando o gênero não vier).

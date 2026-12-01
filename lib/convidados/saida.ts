@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import * as XLSX from "xlsx";
 import { REGRAS_TEXTO } from "@/lib/convidados/regras-texto";
 import { TITULO_COLUNA_REGISTRO_GT } from "@/lib/convidados/registro-gt";
+import { TEXTO_LEVA_IDS } from "@/lib/convidados/leva-ids";
 import { cabecalhoAzul, CORES, FONTE, fonteDasCelulas, larguras, paraArrayBuffer, preencher } from "@/lib/convidados/saida-estilo";
 import { textoDaSituacao } from "@/lib/convidados/tratar";
 import {
@@ -18,22 +19,35 @@ import {
 /** As cores moram em `saida-estilo.ts`; seguem exportadas daqui para quem já importava deste módulo. */
 export { CORES };
 
+/** Colunas da Simulacao que dependem do nome; a leva de IDs (spec 2026-11-08 §17.3) não as tem, e elas são as últimas. */
+const COLUNAS_DE_DUPLICIDADE: readonly string[] = ["Já no Contatos (Id · grupo)", TITULO_COLUNA_REGISTRO_GT, "Referência (Câmara / TSE)"];
 const CABECALHO_SIMULACAO: readonly string[] = [
   "Linha na lista", "Situação",
   ...CAMPOS_MODELO.flatMap((campo) => [`${campo} RECEBIDO`, `${campo} GRAVADO`]),
   "Campos alterados", "Regras aplicadas", "Revisão / validação", "Trecho que não coube",
-  "Já no Contatos (Id · grupo)", TITULO_COLUNA_REGISTRO_GT, "Referência (Câmara / TSE)",
+  ...COLUNAS_DE_DUPLICIDADE,
 ];
+const LARGURAS_SIMULACAO = [10, 30, ...CAMPOS_MODELO.flatMap(() => [22, 22]), 20, 40, 60, 30, 36, 50, 30];
 const colunaDaSimulacao = (titulo: string): number => CABECALHO_SIMULACAO.indexOf(titulo) + 1;
 const COLUNA_REVISAO = colunaDaSimulacao("Revisão / validação");
 const COLUNA_JA_NO_CONTATOS = colunaDaSimulacao("Já no Contatos (Id · grupo)");
-const TOTAL_COLUNAS_SIMULACAO = CABECALHO_SIMULACAO.length;
+
+function totalColunasDaSimulacao(rodada: Rodada): number {
+  return CABECALHO_SIMULACAO.length - (rodada.semNomes ? COLUNAS_DE_DUPLICIDADE.length : 0);
+}
 /** Primeira coluna GRAVADO (a do NOME); as seguintes vêm de duas em duas. */
 const PRIMEIRA_COLUNA_GRAVADO = colunaDaSimulacao("NOME GRAVADO");
 
 const CABECALHO_REVISOES: readonly string[] = [
   "Linha na lista", "Nome", "Tipo", "Campo", "Valor recebido", "Sugestão da ferramenta", "Motivo", TITULO_COLUNA_REGISTRO_GT, "Decisão (preencher)",
 ];
+const LARGURAS_REVISOES = [10, 36, 34, 16, 36, 36, 70, 50, 30];
+const COLUNA_REGISTRO_NAS_REVISOES = CABECALHO_REVISOES.indexOf(TITULO_COLUNA_REGISTRO_GT);
+
+/** Na leva de IDs não há registro do GT: a coluna sai do cabeçalho, das linhas e das larguras. */
+function semRegistroNaLeva<T>(rodada: Rodada, valores: readonly T[]): T[] {
+  return rodada.semNomes ? valores.filter((_, i) => i !== COLUNA_REGISTRO_NAS_REVISOES) : [...valores];
+}
 
 const MARCA_DO_ACHADO: Readonly<Record<TipoAchado, string>> = {
   validar: "VALIDAR",
@@ -137,6 +151,7 @@ function resumo(wb: ExcelJS.Workbook, rodada: Rodada, meta: MetaRodada): void {
     ["Listas de referência", meta.referencias.length > 0 ? meta.referencias.join(", ") : "nenhuma encontrada"],
     ["Gerado em", `${meta.geradoEm} · ${meta.comando}${rodada.preencherProtocolo ? " · protocolo preenchido pela regra" : ""}`],
     ...(meta.divergencias === undefined ? [] : [["Planilha de divergências", meta.divergencias] as [string, string]]),
+    ...(rodada.semNomes ? [[TEXTO_LEVA_IDS, ""] as [string, string]] : []),
   ];
   pares.forEach((p) => ws.addRow(p));
   ws.addRow([]);
@@ -175,7 +190,7 @@ function textoRevisao(l: LinhaTratada): string {
   return l.achados.map((a) => `${MARCA_DO_ACHADO[a.tipo]}: ${a.motivo}`).join(" | ");
 }
 
-function textoOcorrencias(l: LinhaTratada): string {
+export function textoOcorrencias(l: Pick<LinhaTratada, "ocorrencias" | "conferirDuplicidade">): string {
   const certas = l.ocorrencias.map((o) => `Id ${o.id} · ${o.grupo}`).join(" · ");
   const parciais = l.conferirDuplicidade.map((o) => `Conferir: Id ${o.id} · ${o.grupo} (nome parcial)`).join(" · ");
   return [certas, parciais].filter((t) => t !== "").join(" · ");
@@ -186,7 +201,7 @@ function ehValidarDoCampo(l: LinhaTratada, campo: string): boolean {
 }
 
 /** Cores da linha da Simulacao: campos alterados, coluna de revisão (e a do Contatos no verde) e cinza em quem não entra. */
-function colorirLinhaDaSimulacao(row: ExcelJS.Row, l: LinhaTratada, revisao: string): void {
+function colorirLinhaDaSimulacao(row: ExcelJS.Row, l: LinhaTratada, revisao: string, totalColunas: number): void {
   CAMPOS_MODELO.forEach((campo, i) => {
     if (!l.camposAlterados.includes(campo)) return;
     preencher(row.getCell(PRIMEIRA_COLUNA_GRAVADO + i * 2), ehValidarDoCampo(l, campo) ? CORES.azul : CORES.amarelo);
@@ -200,7 +215,7 @@ function colorirLinhaDaSimulacao(row: ExcelJS.Row, l: LinhaTratada, revisao: str
     preencher(row.getCell(COLUNA_REVISAO), CORES.azul);
   }
   if (l.entraNoArquivo) return;
-  for (let i = 1; i <= TOTAL_COLUNAS_SIMULACAO; i += 1) {
+  for (let i = 1; i <= totalColunas; i += 1) {
     const cell = row.getCell(i);
     if (!temCor(cell)) preencher(cell, CORES.cinza);
   }
@@ -208,22 +223,24 @@ function colorirLinhaDaSimulacao(row: ExcelJS.Row, l: LinhaTratada, revisao: str
 
 function simulacao(wb: ExcelJS.Workbook, rodada: Rodada): void {
   const ws = wb.addWorksheet("Simulacao");
-  ws.addRow([...CABECALHO_SIMULACAO]);
+  const total = totalColunasDaSimulacao(rodada);
+  ws.addRow(CABECALHO_SIMULACAO.slice(0, total));
   for (const l of rodada.linhas) {
     const revisao = textoRevisao(l);
-    const row = ws.addRow([
+    const valores = [
       l.linha, textoDaSituacao(l),
       ...CAMPOS_MODELO.flatMap((campo) => [l.recebido[campo], l.gravado[campo]]),
       l.camposAlterados.join(", "), l.regras.join("; "), revisao, l.trechoQueNaoCoube,
       textoOcorrencias(l), l.registroGt, l.referencia,
-    ]);
-    colorirLinhaDaSimulacao(row, l, revisao);
+    ];
+    const row = ws.addRow(valores.slice(0, total));
+    colorirLinhaDaSimulacao(row, l, revisao, total);
   }
   fonteDasCelulas(ws);
   cabecalhoAzul(ws);
-  larguras(ws, [10, 30, ...CAMPOS_MODELO.flatMap(() => [22, 22]), 20, 40, 60, 30, 36, 50, 30]);
+  larguras(ws, LARGURAS_SIMULACAO.slice(0, total));
   ws.views = [{ state: "frozen", xSplit: 2, ySplit: 1, topLeftCell: "C2" }];
-  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: TOTAL_COLUNAS_SIMULACAO } };
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: total } };
 }
 
 function modeloProdasen(wb: ExcelJS.Workbook, rodada: Rodada): void {
@@ -244,17 +261,18 @@ function corDoTipo(tipo: TipoAchado): string | undefined {
 
 function revisoes(wb: ExcelJS.Workbook, rodada: Rodada): void {
   const ws = wb.addWorksheet("Revisoes");
-  ws.addRow([...CABECALHO_REVISOES]);
+  ws.addRow(semRegistroNaLeva(rodada, CABECALHO_REVISOES));
   for (const l of rodada.linhas) {
     for (const a of l.achados) {
-      const row = ws.addRow([a.linha, a.nome, TEXTO_TIPO_ACHADO[a.tipo], a.campo, a.valorRecebido, a.sugestao, a.motivo, l.registroGt, ""]);
+      const valores = [a.linha, a.nome, TEXTO_TIPO_ACHADO[a.tipo], a.campo, a.valorRecebido, a.sugestao, a.motivo, l.registroGt, ""];
+      const row = ws.addRow(semRegistroNaLeva(rodada, valores));
       const cor = corDoTipo(a.tipo);
       if (cor) preencher(row.getCell(3), cor);
     }
   }
   fonteDasCelulas(ws);
   cabecalhoAzul(ws);
-  larguras(ws, [10, 36, 34, 16, 36, 36, 70, 50, 30]);
+  larguras(ws, semRegistroNaLeva(rodada, LARGURAS_REVISOES));
   ws.views = [{ state: "frozen", xSplit: 0, ySplit: 1 }];
 }
 

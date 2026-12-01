@@ -41,17 +41,46 @@ export function formatarDataHora(d: Date): string {
   return `${formatarData(d)} ${doisDigitos(d.getHours())}:${doisDigitos(d.getMinutes())}`;
 }
 
+/** Leva do comando (spec 2026-11-08 §17): só nomes e cargos, ou só IDs com endereço e protocolo. */
+export type Leva = "nomes" | "ids";
+
+/** `undefined` quando a opção não veio; outro valor que não "nomes" ou "ids" é erro de uso. */
+export function lerLeva(valor: string | undefined): Leva | undefined {
+  if (valor === undefined) return undefined;
+  if (valor === "nomes" || valor === "ids") return valor;
+  throw new Error("--leva aceita só 'nomes' ou 'ids'");
+}
+
+export interface OpcoesDaLeva {
+  enderecos?: string;
+  modelo?: string;
+  preencherProtocolo: boolean;
+  base?: string;
+  camara?: string;
+}
+
+/** Opções passadas que a leva não usa, na ordem em que o aviso sai no console. */
+export function opcoesIgnoradas(leva: Leva, o: OpcoesDaLeva): string[] {
+  const passadas: readonly (readonly [string, boolean])[] =
+    leva === "nomes"
+      ? [["--enderecos", o.enderecos !== undefined], ["--modelo", o.modelo !== undefined], ["--preencher-protocolo", o.preencherProtocolo]]
+      : [["--base", o.base !== undefined], ["--enderecos", o.enderecos !== undefined], ["--camara", o.camara !== undefined]];
+  return passadas.filter(([, passada]) => passada).map(([nome]) => nome);
+}
+
 /** Só o que entra no texto do comando gravado no Resumo: a lista e o grupo, mais as opções que mudam o resultado. */
 export interface OpcoesDoComando {
   lista: string;
   grupo: string;
   preencherProtocolo: boolean;
   camara?: string;
+  leva?: Leva;
 }
 
 export function textoDoComando(o: OpcoesDoComando): string {
   const partes = [
     `comando: npm run convidados -- "${o.lista}" --grupo "${o.grupo}"`,
+    o.leva === undefined ? "" : `--leva ${o.leva}`,
     o.preencherProtocolo ? "--preencher-protocolo" : "",
     o.camara === undefined ? "" : `--camara "${o.camara}"`,
   ];

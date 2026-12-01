@@ -49,7 +49,7 @@ const ABA_DA_LISTA = "lista de convidados";
 const PREFIXO_ORIENTACOES = "orientac";
 
 /** A aba "Lista de Convidados" primeiro, depois as demais na ordem do arquivo; aba de orientações nunca. */
-function abasParaLer(nomes: readonly string[]): string[] {
+export function abasParaLer(nomes: readonly string[]): string[] {
   const normalizada = (n: string): string => normalizarTexto(n.trim());
   const daLista = nomes.filter((n) => normalizada(n) === ABA_DA_LISTA);
   const demais = nomes.filter((n) => normalizada(n) !== ABA_DA_LISTA && !normalizada(n).startsWith(PREFIXO_ORIENTACOES));

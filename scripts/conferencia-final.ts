@@ -10,7 +10,7 @@ import {
 } from "../lib/armazem-conferencias";
 import { resolverGrupoEFonte } from "../lib/catalogo";
 import { consultaViaCep } from "../lib/conferencia-final/cep";
-import { conferirGrupo, GrupoSemContatosError, GrupoSemFonteError } from "../lib/conferencia-final/executar";
+import { conferirGrupo, GrupoDesconhecidoError, GrupoSemContatosError, GrupoSemFonteError } from "../lib/conferencia-final/executar";
 import { gerarPlanilhaConferencia, nomeArquivoConferencia } from "../lib/conferencia-final/saida";
 import { abrirSessao } from "../lib/navegador";
 import { lerPlanilha } from "../lib/planilha";
@@ -120,7 +120,7 @@ async function principal(): Promise<number> {
     await executar(lerArgumentos(process.argv.slice(2)));
     return 0;
   } catch (e) {
-    if (e instanceof GrupoSemFonteError) {
+    if (e instanceof GrupoSemFonteError || e instanceof GrupoDesconhecidoError) {
       console.error(e.message);
       return e.codigo;
     }

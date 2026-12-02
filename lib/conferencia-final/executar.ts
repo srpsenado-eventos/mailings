@@ -3,6 +3,8 @@
 
 import { modoDoGrupo } from "../agrupador";
 import type { analisar, Dependencias } from "../analise";
+import { grupoDoAgrupador } from "../agrupador";
+import { resolverGrupoEFonte } from "../catalogo";
 import { mesmoGrupo } from "../convidados/grupo";
 import type { ContatoPlanilha, ResultadoContato, ResultadoGrupo } from "../types";
 import { cepDoEndereco, conferirCeps, type ConsultaCep } from "./cep";
@@ -23,6 +25,14 @@ export class GrupoSemFonteError extends Error {
   constructor(grupo: string, modo: string) {
     super(`A conferência final usa a fonte oficial do catálogo; o grupo ${grupo} não tem fonte de página (modo ${modo}).`);
     this.name = "GrupoSemFonteError";
+  }
+}
+
+export class GrupoDesconhecidoError extends Error {
+  readonly codigo = 2;
+  constructor(grupo: string) {
+    super(`O grupo ${grupo} não é um grupo do agrupador da Posse nem do catálogo de fontes.`);
+    this.name = "GrupoDesconhecidoError";
   }
 }
 
@@ -47,6 +57,11 @@ export function contatosDoGrupo(contatos: readonly ContatoPlanilha[], grupo: str
   );
 }
 
+/** Cópias com o rótulo conferido: um rótulo combinado leria a página de outro órgão. */
+function comoDoGrupo(contatos: readonly ContatoPlanilha[], grupo: string): ContatoPlanilha[] {
+  return contatos.map((c) => ({ ...c, grupo }));
+}
+
 interface ContatoDoGrupo {
   r: ResultadoContato;
   g: ResultadoGrupo;
@@ -56,12 +71,19 @@ function contatosAnalisados(grupos: readonly ResultadoGrupo[]): ContatoDoGrupo[]
   return grupos.flatMap((g) => g.contatos.map((r) => ({ r, g })));
 }
 
+/** A página individual foi lida com conteúdo hoje: trouxe a pessoa ou provou que ela não está. */
+function individualLida(r: ResultadoContato): boolean {
+  if (r.leituraDe) return false;
+  const nome = r.comparacoes.find((c) => c.campo === "nome");
+  return r.possivelSaida === true || nome?.situacao === "confere" || nome?.situacao === "divergente";
+}
+
 function fontesLidas(grupos: readonly ResultadoGrupo[], lidaEm: string): { url: string; lidaEm: string }[] {
   const urls = new Set<string>();
   for (const g of grupos) {
-    if (g.fonteUrl && !g.semFonte && !g.fonteInacessivel) urls.add(g.fonteUrl);
+    if (g.fonteUrl && !g.semFonte && !g.fonteInacessivel) urls.add(g.alternativa?.url ?? g.fonteUrl);
     for (const r of g.contatos) {
-      if (r.fonteUrl && !r.leituraDe && g.fonteUrl !== r.fonteUrl && !g.fonteInacessivel) urls.add(r.fonteUrl);
+      if (r.fonteUrl && r.fonteUrl !== g.fonteUrl && individualLida(r)) urls.add(r.alternativa?.url ?? r.fonteUrl);
     }
   }
   return [...urls].map((url) => ({ url, lidaEm }));
@@ -86,6 +108,7 @@ export async function conferirGrupo(
   e: EntradaConferencia,
   deps: DependenciasConferencia,
 ): Promise<{ conferencia: ConferenciaFinal; ceps: (string | undefined)[] }> {
+  if (!grupoDoAgrupador(e.grupo) && !resolverGrupoEFonte(e.grupo).grupoCanonico) throw new GrupoDesconhecidoError(e.grupo);
   const modo = modoDoGrupo(e.grupo);
   if (modo !== "fonte") throw new GrupoSemFonteError(e.grupo, modo);
 
@@ -93,7 +116,7 @@ export async function conferirGrupo(
   if (doGrupo.length === 0) throw new GrupoSemContatosError(e.grupo, e.arquivoNome);
 
   const em = deps.agora();
-  const analise = await deps.analisar(e.arquivoNome, doGrupo, deps.depsAnalise);
+  const analise = await deps.analisar(e.arquivoNome, comoDoGrupo(doGrupo, e.grupo), deps.depsAnalise);
   const analisados = contatosAnalisados(analise.grupos);
 
   const ceps = analisados.map(({ r }) => (r.contato.endereco ? cepDoEndereco(r.contato.endereco) : undefined));

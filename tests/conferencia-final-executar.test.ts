@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { analisar as analisarReal, Dependencias } from "../lib/analise";
 import { GRUPO_SENADORES_ELEITOS } from "../data/grupos-posse";
-import { conferirGrupo, contatosDoGrupo, GrupoSemFonteError } from "../lib/conferencia-final/executar";
+import { analisar as analisarDeVerdade } from "../lib/analise";
+import { conferirGrupo, contatosDoGrupo, GrupoDesconhecidoError, GrupoSemFonteError } from "../lib/conferencia-final/executar";
 import type { ContatoPlanilha, ResultadoAnalise, ResultadoContato, ResultadoGrupo } from "../lib/types";
 
 const EM = new Date("2026-12-02T18:05:00Z");
@@ -65,7 +66,8 @@ describe("conferirGrupo", () => {
 
     const d = deps(analiseDe([resultado(a), resultado(b)]));
     const { conferencia } = await conferirGrupo(entrada([a, b, c]), d);
-    expect(d.chamadas.mock.calls[0][1]).toEqual([a, b]);
+    expect(d.chamadas.mock.calls[0][1]).toEqual([a, { ...b, grupo: "Senadores" }]);
+    expect(b.grupo).toBe("Ministros de Estado;Senadores");
     expect(conferencia.planilha).toEqual({ nome: "senadores.xlsx", contatosLidos: 3, contatosDoGrupo: 2 });
     expect(conferencia.id).toBe("Senadores#2026-12-02T18:05:00.000Z");
     expect(conferencia.fontes).toEqual([{ url: URL_FONTE, lidaEm: "2026-12-02T18:05:00.000Z" }]);
@@ -122,5 +124,59 @@ describe("conferirGrupo", () => {
     const { conferencia } = await conferirGrupo(entrada([a]), deps(analise));
     expect(conferencia.pessoas[0]).toMatchObject({ resultado: "Não verificado", motivo: "HTTP 403" });
     expect(conferencia.fontes).toEqual([]);
+  });
+});
+
+describe("conferirGrupo: fonte certa e fontes lidas", () => {
+  it("contato de rótulo combinado é lido pela fonte do grupo conferido", async () => {
+    const urls = { Senadores: "https://senado.example.gov.br", "Ministros de Estado": "https://planalto.example.gov.br" } as Record<string, string>;
+    const lidas: string[] = [];
+    const depsAnalise: Dependencias = {
+      resolverFonte: (grupo) => {
+        const url = urls[grupo];
+        return url
+          ? { grupoCanonico: grupo, fontes: [{ url, ativo: true }], fontesIndividuais: [], sugestoes: [] }
+          : { fontes: [], fontesIndividuais: [], sugestoes: [] };
+      },
+      raspar: async (f) => {
+        lidas.push(f.url);
+        return {
+          url: f.url, textoLimpo: "Fulano de Tal Senador", destaques: [],
+          pessoas: f.url.includes("senado") ? [{ nome: "Fulano de Tal", cargo: "Senador", origem: "pagina" }] : [{ nome: "Outro Alguém", cargo: "Ministro", origem: "pagina" }],
+        };
+      },
+      extrairComposicao: async () => [],
+    };
+    const c = contato("Fulano de Tal", "Senador", { grupo: "Ministros de Estado;Senadores" });
+    const { conferencia } = await conferirGrupo(entrada([c]), {
+      analisar: analisarDeVerdade, depsAnalise, consultarCep: async () => ({ cep: "x" }), agora: () => EM,
+    });
+    expect(lidas).toEqual(["https://senado.example.gov.br"]);
+    expect(conferencia.pessoas[0].resultado).toBe("Confirmado no cargo");
+    expect(conferencia.fontes.map((f) => f.url)).toEqual(["https://senado.example.gov.br"]);
+  });
+
+  it("grupo lido pela alternativa registra a alternativa, não a principal", async () => {
+    const a = contato("Fulano de Tal", "Senador");
+    const analise = analiseDe([resultado(a)], { alternativa: { url: "https://alt.example.gov.br", urlPrincipal: URL_FONTE, motivoPrincipal: "HTTP 500" } });
+    const { conferencia } = await conferirGrupo(entrada([a]), deps(analise));
+    expect(conferencia.fontes.map((f) => f.url)).toEqual(["https://alt.example.gov.br"]);
+  });
+
+  it("página individual: registra a lida (pela alternativa, se foi) e não a que caiu", async () => {
+    const a = contato("Fulano de Tal", "Senador");
+    const b = contato("Beltrana", "Senadora");
+    const lida = resultado(a, { fonteUrl: "https://ind-a.example.gov.br", alternativa: { url: "https://ind-a-alt.example.gov.br", urlPrincipal: "https://ind-a.example.gov.br", motivoPrincipal: "HTTP 500" } });
+    const caida = resultado(b, { fonteUrl: "https://ind-b.example.gov.br", semaforo: "indeterminado", comparacoes: [{ campo: "nome", valorPlanilha: "Beltrana", situacao: "nao_verificado" }] });
+    const { conferencia } = await conferirGrupo(entrada([a, b]), deps(analiseDe([lida, caida], { fonteUrl: undefined })));
+    expect(conferencia.fontes.map((f) => f.url)).toEqual(["https://ind-a-alt.example.gov.br"]);
+  });
+
+  it("grupo fora do agrupador e do catálogo recusa com código 2 antes de analisar", async () => {
+    const d = deps(analiseDe([]));
+    const falha = await conferirGrupo(entrada([contato("Fulano de Tal", "Senador")], { grupo: "Grupo Que Nao Existe XYZ" }), d).catch((e: unknown) => e);
+    expect(falha).toBeInstanceOf(GrupoDesconhecidoError);
+    expect((falha as GrupoDesconhecidoError).codigo).toBe(2);
+    expect(d.chamadas).not.toHaveBeenCalled();
   });
 });

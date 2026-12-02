@@ -43,11 +43,36 @@ describe("classificarContato", () => {
   });
 
   it("leitura parcial nunca vira fora do cargo", () => {
-    const a = contato("Fulano", "Senador", { semaforo: "indeterminado", comparacoes: [] });
-    const g = grupo([a], { erroFonte: "Fonte B: HTTP 500" });
-    const r = classificarContato(a, g, []);
-    expect(r.resultado).toBe("Não verificado");
-    expect(r.motivo).toBe("Fonte B: HTTP 500");
+    const casado = contato("Fulano", "Senador");
+    const naoCasado = contato("Beltrano", "Senador", { semaforo: "indeterminado", comparacoes: [] });
+    const g = grupo([casado, naoCasado], { erroFonte: "Fonte B: HTTP 500" });
+    const [a, b] = [casado, naoCasado].map((x) => classificarContato(x, g, []));
+    expect(a.resultado).toBe("Confirmado no cargo");
+    expect(b).toMatchObject({ resultado: "Não verificado", motivo: "Fonte B: HTTP 500" });
+    expect([a, b].some((p) => p.resultado === "Fora do cargo")).toBe(false);
+  });
+
+  it("grupo sem fonte e composição mudada deixam não verificado", () => {
+    const a = contato("Fulano", "Senador", { comparacoes: [] });
+    expect(classificarContato(a, grupo([a], { semFonte: true }), []).resultado).toBe("Não verificado");
+    expect(classificarContato(a, grupo([a], { mudouFormato: { lidaEm: "2026-12-02T12:00:00Z", trocados: 5, total: 8 } }), []).resultado).toBe("Não verificado");
+  });
+
+  it("exclusão tem precedência sobre possível saída", () => {
+    const a = contato("Fulano", "Presidente do Senado", { possivelSaida: true, comparacoes: [] });
+    expect(classificarContato(a, grupo([a]), ["presidente"]).resultado).toBe("Excluído da conferência");
+  });
+
+  it("nome não verificado na comparação sai não verificado", () => {
+    const a = contato("Fulano", "Senador", {}, { situacao: "nao_verificado", valorEsperado: undefined });
+    expect(classificarContato(a, grupo([a]), []).resultado).toBe("Não verificado");
+  });
+
+  it("grafia divergente sem valor esperado sai sem nome da fonte", () => {
+    const a = contato("Fulano", "Senador", {}, { situacao: "divergente", valorEsperado: undefined });
+    const r = classificarContato(a, grupo([a]), []);
+    expect(r.resultado).toBe("Grafia diferente da fonte");
+    expect(r.nomeNaFonte).toBeUndefined();
   });
 
   it("acento diferente da fonte sai grafia diferente com o nome da fonte", () => {

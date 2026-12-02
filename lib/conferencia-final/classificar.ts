@@ -47,6 +47,9 @@ export function classificarContato(r: ResultadoContato, g: ResultadoGrupo, exclu
     return pessoaBase(r, "Não achado na fonte", MOTIVO_SEM_FONTE_CONTATO);
   }
 
+  // Leitura parcial (spec 2026-12-01 §4): o contato que casou com a página lida continua
+  // "Confirmado no cargo" (a presença está provada); só o que não casou e não tem `possivelSaida`
+  // cai abaixo em "Não verificado", com `erroFonte` como motivo. Nunca vira "Fora do cargo".
   const nome = r.comparacoes.find((c) => c.campo === "nome");
   if (!nome || (nome.situacao !== "confere" && nome.situacao !== "divergente")) {
     return pessoaBase(r, "Não verificado", g.erroFonte ?? MOTIVO_NAO_VERIFICADO);

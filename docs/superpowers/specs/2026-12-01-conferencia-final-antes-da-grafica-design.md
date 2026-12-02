@@ -22,6 +22,8 @@ Antes de mandar cada grupo para a gráfica, o GT faz uma **última conferência 
 - A planilha do grupo exportada do Contatos, no layout da base (`Nome`, `Cargo`, `Grupo`, `Id` quando houver…), lida por `lerPlanilha` (`lib/planilha.ts`); a pasta de trabalho é `Consultas especificas - Oficial/` na raiz do projeto (`*.xlsx` já está no `.gitignore`).
 - `--grupo "<rótulo>"`: o grupo conferido, rótulo do agrupador (`data/grupos-posse.ts`) ou do catálogo. Entram na conferência só os contatos cujo campo Grupo contém o grupo (`mesmoGrupo`, segmento a segmento); os demais da planilha são ignorados e contados no cabeçalho.
 - Só grupos de modo `fonte`. Grupo `lista` ou `neutro` (eleitos, Deputados Federais, convidados) recusa com a mensagem "A conferência final usa a fonte oficial do catálogo; o grupo <g> não tem fonte de página (modo <m>)." e código de saída 2.
+- Grupo que não está no agrupador nem no catálogo recusa, antes de ler qualquer página, com a mensagem "O grupo <g> não é um grupo do agrupador da Posse nem do catálogo de fontes." e código de saída 2.
+- Planilha sem nenhum contato do grupo para com a mensagem "Nenhum contato da planilha <arquivo> pertence ao grupo <g>." e código de saída 1, sem gravar nada.
 - Opcionais: `--por "<texto>"` (quem conferiu), `--observacao "<texto>"`, `--excluir-cargo "<trecho>"` (repetível: contato cujo Cargo contém o trecho, sem caixa e sem acento, sai "Excluído da conferência" com o motivo `"Cargo <cargo>: excluído ao rodar (--excluir-cargo)"`; caso do Presidente do Congresso nos Senadores).
 
 ## 4. A conferência

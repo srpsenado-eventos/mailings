@@ -20,6 +20,25 @@ function grupo(contatos: ResultadoContato[], extra: Partial<ResultadoGrupo> = {}
 }
 
 describe("classificarContato", () => {
+  it("indeterminado com só regra de escrita no nome sai não verificado, sem nome na fonte", () => {
+    const a = contato("Dr. Fulano de Tal", "Ministro", { semaforo: "indeterminado" }, {
+      situacao: "divergente", valorEsperado: "Fulano de Tal", origemValor: "coerencia",
+    });
+    const res = classificarContato(a, grupo([a], { erroFonte: "PDF: HTTP 500" }), []);
+    expect(res).toMatchObject({ resultado: "Não verificado", motivo: "PDF: HTTP 500" });
+    expect(res.nomeNaFonte).toBeUndefined();
+  });
+
+  it("regra de escrita no nome não substitui a comparação da página", () => {
+    const a = contato("Dr. Fulano de Tal", "Ministro", {
+      comparacoes: [
+        { campo: "nome", valorPlanilha: "Dr. Fulano de Tal", situacao: "divergente", valorEsperado: "Fulano de Tal", origemValor: "coerencia" },
+        { campo: "nome", valorPlanilha: "Dr. Fulano de Tal", situacao: "confere", valorEsperado: "Fulano de Tal" },
+      ],
+    });
+    expect(classificarContato(a, grupo([a]), []).resultado).toBe("Confirmado no cargo");
+  });
+
   it("classifica confirmado, grafia, fora do cargo e excluído", () => {
     const a = contato("Fulano de Tal", "Senador");
     const b = contato("Beltrana", "Senadora", {}, { situacao: "divergente", valorEsperado: "Beltrana X" });

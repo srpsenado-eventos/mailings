@@ -48,9 +48,12 @@ export function classificarContato(r: ResultadoContato, g: ResultadoGrupo, exclu
   }
 
   // Leitura parcial (spec 2026-12-01 §4): o contato que casou com a página lida continua
-  // "Confirmado no cargo" (a presença está provada); só o que não casou e não tem `possivelSaida`
-  // cai abaixo em "Não verificado", com `erroFonte` como motivo. Nunca vira "Fora do cargo".
-  const nome = r.comparacoes.find((c) => c.campo === "nome");
+  // "Confirmado no cargo" (a presença está provada); o que não casou (indeterminado) e não tem
+  // `possivelSaida` sai "Não verificado", com `erroFonte` como motivo. Nunca vira "Fora do cargo".
+  // A comparação de nome de coerência (Dr./Dra., prefixo, limite) é regra de escrita, não a
+  // página: não prova presença nem dá o nome na fonte.
+  if (r.semaforo === "indeterminado") return pessoaBase(r, "Não verificado", g.erroFonte ?? MOTIVO_NAO_VERIFICADO);
+  const nome = r.comparacoes.find((c) => c.campo === "nome" && c.origemValor !== "coerencia");
   if (!nome || (nome.situacao !== "confere" && nome.situacao !== "divergente")) {
     return pessoaBase(r, "Não verificado", g.erroFonte ?? MOTIVO_NAO_VERIFICADO);
   }

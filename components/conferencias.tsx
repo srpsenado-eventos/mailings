@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ConferenciaFinal, HistoricoConferencias } from "@/lib/conferencia-final/tipos";
-import { COR_DO_RESULTADO, conferenciasPorGrupo, slugDoGrupo, textoDataHoraConferencia } from "@/lib/painel-conferencias";
+import { COR_DO_RESULTADO, conferenciasPorGrupo, slugDoGrupo, textoDaPlanilhaConferida, textoDataHoraConferencia } from "@/lib/painel-conferencias";
 
 function Detalhe({ c }: { c: ConferenciaFinal }) {
   const n = c.contagens;
@@ -8,7 +8,7 @@ function Detalhe({ c }: { c: ConferenciaFinal }) {
     <div className="space-y-3 px-4 py-3 text-sm">
       <p className="text-cinza">
         Conferida em {textoDataHoraConferencia(c.em)}
-        {c.conferidoPor ? ` por ${c.conferidoPor}` : ""} · planilha {c.planilha.nome} ({c.planilha.contatosLidos} de {c.planilha.contatosDoGrupo} contatos do grupo)
+        {c.conferidoPor ? ` por ${c.conferidoPor}` : ""} · planilha {c.planilha.nome} ({textoDaPlanilhaConferida(c.planilha)})
       </p>
       {c.fontes.length > 0 && (
         <p className="text-xs text-cinza">

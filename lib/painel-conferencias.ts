@@ -58,3 +58,8 @@ export const COR_DO_RESULTADO: Record<ResultadoConferencia, string> = {
   "Não verificado": "bg-neutro-fundo text-cinza",
   "Excluído da conferência": "bg-neutro-fundo text-cinza",
 };
+
+/** "81 do grupo de 320 contatos lidos": contatos do grupo conferido entre os lidos da planilha. */
+export function textoDaPlanilhaConferida(p: ConferenciaFinal["planilha"]): string {
+  return `${p.contatosDoGrupo} do grupo de ${p.contatosLidos} contatos lidos`;
+}

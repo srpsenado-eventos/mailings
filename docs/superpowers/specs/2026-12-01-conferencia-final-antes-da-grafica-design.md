@@ -38,6 +38,17 @@ Antes de mandar cada grupo para a gráfica, o GT faz uma **última conferência 
 - "Na fonte sem contato no grupo": as pessoas da composição oficial com cargo que nenhum contato casou (`novos` do grupo), só nome e cargo como na fonte.
 - Regra de ouro preservada: página ilegível nunca vira "Fora do cargo".
 
+## 4.1 CEP nos Correios (adendo de 02/12)
+
+Decisões do Clovis em 02/12, depois das etiquetas recusadas pelo PRODASEN ("CEP-003: O CEP … não foi encontrado") para dois governadores (68900-000, Macapá; 78050-970, Cuiabá). Na conferência dos 11 grupos de 02/12 apareceu um terceiro, 70050-906 (Ministros de Estado).
+
+- **Só na conferência final.** A varredura (Camada D) e o tratamento das listas oficiais não mudam; a Fase 2 da spec de 2026-10-01 segue pendente fora daqui.
+- **Só se o CEP existe.** Não compara logradouro, cidade nem UF, e não sugere CEP.
+- **Fonte: ViaCEP** (`https://viacep.com.br/ws/<8 dígitos>/json/`, base dos Correios, com os CEPs de grande usuário). Só o número do CEP sai da máquina; nome, rua e número nunca. Uma consulta por CEP distinto, com pausa curta entre elas; `fetch` injetado, sem internet nos testes.
+- **CEP de onde:** o último `NNNNN-NNN` (ou 8 dígitos seguidos) da coluna Endereço da planilha do grupo.
+- **Resultado em coluna à parte**, que não muda o resultado da pessoa nem as contagens de §2: "Confere", "CEP inexistente" (resposta `{"erro": true}`), "Sem CEP no endereço" ou "Não verificado" (ViaCEP fora do ar, tempo esgotado ou resposta ilegível; nunca vira "inexistente"). O cabeçalho ganha a contagem "CEP inexistente: N".
+- **Na web e no registro** vai só essa situação, sem o CEP e sem o endereço. O número do CEP inexistente aparece só na planilha de arquivo (aba Pessoas, coluna "CEP"), que fica na máquina.
+
 ## 5. Registro
 
 - Arquivo `.fiscal/conferencias-finais.json` (fora do git, escrita atômica como `lib/armazem.ts`), `{ "versao": 1, "conferencias": [...] }`, só acrescentado, nunca reescrito pela varredura. Cada conferência: `id` (grupo + data e hora ISO), `grupo`, `em` (ISO), `fontes` (URLs lidas e a hora da leitura), `planilha` (nome do arquivo, contatos lidos, contatos do grupo), `conferidoPor`, `observacao`, `contagens`, `pessoas` (nome, cargo, id, nomeNaFonte, uf, resultado, motivo) e `naFonteSemContato` (nome, cargo). Nenhum telefone, e-mail, rede social ou endereço.
@@ -64,6 +75,7 @@ Antes de mandar cada grupo para a gráfica, o GT faz uma **última conferência 
 5. Duas conferências do mesmo grupo: as duas no arquivo; `/conferencias` mostra a mais nova aberta e a outra recolhida; a linha do painel usa a mais nova.
 6. Arquivo ilegível: o comando para sem gravar; `/api/publicar` responde 422.
 7. Nenhum telefone, e-mail ou endereço no arquivo, no Blob ou no HTML; nenhum nome no console.
+7.1. CEP: com o ViaCEP simulado, CEP com `{"erro": true}` sai "CEP inexistente" sem mudar o resultado da pessoa; falha da consulta sai "Não verificado"; endereço sem CEP sai "Sem CEP no endereço"; o registro e a web não trazem o número do CEP; só CEPs saem na consulta.
 8. Suíte verde, `npm run typecheck` e `npm run build` limpos.
 9. Depois do deploy: conferência oficial dos Senadores rodada pelo comando, gravada, publicada e conferida na web.
 

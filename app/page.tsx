@@ -10,8 +10,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   if ("aviso" in carga) return carga.aviso;
   // Aviso de decisões: o do carregador (arquivo ilegível) e o da varredura que acabou (`?aviso=decisoes`).
   const avisoDaVarredura = avisoDoParametro((await searchParams).aviso);
-  const aviso = [carga.avisoDecisoes, avisoDaVarredura].filter(Boolean).join(" ") || undefined;
+  const aviso = [carga.avisoDecisoes, carga.avisoConferencias, avisoDaVarredura].filter(Boolean).join(" ") || undefined;
   // O painel não usa a base de endereços (só o /prodasen) nem a memória de leitura; não vão ao cliente.
   const { baseEnderecos: _base, leituras: _leituras, ...retratoDoPainel } = carga.retrato;
-  return <Painel retrato={retratoDoPainel} modo={carga.modo} podePublicar={carga.podePublicar} aviso={aviso} decisoes={carga.decisoes} />;
+  return <Painel retrato={retratoDoPainel} modo={carga.modo} podePublicar={carga.podePublicar} aviso={aviso} decisoes={carga.decisoes} conferencias={carga.conferencias} />;
 }

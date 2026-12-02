@@ -18,6 +18,8 @@ import { CLASSES_COLUNAS, LinhaContato, LinhaNovo } from "@/components/linha-con
 import { contarBloqueiosDoGrupo, ehLinhaABloquear, ROTULO_CARTAO_BLOQUEIO, textosDeBloqueioDoGrupo, totalABloquear } from "@/lib/painel-bloqueio";
 import { fontePropria } from "@/lib/painel-fonte-propria";
 import { avisoUrlCaida, cartoesDoResumo, estadoDaFonteDoGrupo, contarContatos, filtrarGrupos, FILTROS, linksInformativosDoGrupo, resumoDoGrupo, rotuloDaOpcaoDeGrupo, textoAlternativa, textoCabecalhoWeb, textoDataHora, textoIndividuais, textoMudanca, textoNumeroNaBase, textoReaproveitada, textoSituacaoDosGrupos, textosProvisorias, type Filtro } from "@/lib/painel";
+import type { HistoricoConferencias } from "@/lib/conferencia-final/tipos";
+import { linhaDaConferencia } from "@/lib/painel-conferencias";
 import type { HistoricoDecisoes } from "@/lib/decisoes";
 import { gruposNaoCadastrados, linhasDosGruposNaoCadastrados, retratoSemGruposDeTeste, rotulosDeTesteForaDoAgrupador, secoesDosDemaisGrupos } from "@/lib/painel-grupos-vazios";
 import { motivosDosGruposVazios, retratoComPropostasDecididas } from "@/lib/propostas-decisoes";
@@ -82,7 +84,7 @@ function EstadoDaFonte({ g, falhas }: { g: ResultadoGrupo; falhas?: FalhasPorUrl
   );
 }
 
-export function Painel({ retrato: retratoBruto, aviso, onNovaVarredura, modo = "local", podePublicar = false, decisoes }: { retrato: Retrato; aviso?: string; onNovaVarredura?: () => void; modo?: "local" | "web"; podePublicar?: boolean; decisoes?: HistoricoDecisoes }) {
+export function Painel({ retrato: retratoBruto, aviso, onNovaVarredura, modo = "local", podePublicar = false, decisoes, conferencias }: { retrato: Retrato; aviso?: string; onNovaVarredura?: () => void; modo?: "local" | "web"; podePublicar?: boolean; decisoes?: HistoricoDecisoes; conferencias?: HistoricoConferencias }) {
   const retrato = useMemo(() => retratoSemGruposDeTeste(retratoComPropostasDecididas(retratoBruto, decisoes)), [retratoBruto, decisoes]);
   const rotulosExtras = useMemo(() => rotulosDeTesteForaDoAgrupador(retratoBruto.grupos), [retratoBruto]);
   const [filtro, setFiltro] = useState<Filtro>("tudo");
@@ -137,6 +139,7 @@ export function Painel({ retrato: retratoBruto, aviso, onNovaVarredura, modo = "
         </div>
         <div className="flex items-center gap-2">
           <Link href="/grupos" className="text-sm text-acao underline">Grupos cadastrados</Link>
+          {conferencias && conferencias.conferencias.length > 0 && <Link href="/conferencias" className="text-sm text-acao underline">Conferências finais</Link>}
           {linkRepetidas && <Link href="/repetidos" className="text-sm text-acao underline">{linkRepetidas}</Link>}
           {modo !== "web" && (onNovaVarredura ? (
             <button type="button" onClick={onNovaVarredura} className="rounded-md border border-borda-forte bg-cartao px-3 py-1.5 text-sm">Nova varredura</button>
@@ -235,6 +238,10 @@ export function Painel({ retrato: retratoBruto, aviso, onNovaVarredura, modo = "
                 {regrasDoGrupo(g.grupo).map((r) => (
                   <Etiqueta key={`${r.data}-${r.titulo}`} tom="neutro" texto={textoCurto(r)} explicacao={r.texto} />
                 ))}
+                {(() => {
+                  const linha = conferencias && linhaDaConferencia(g.grupo, conferencias);
+                  return linha ? <Link href={linha.href} className="text-xs text-acao underline">{linha.texto}</Link> : null;
+                })()}
                 <div className="grow" />
                 <EstadoDaFonte g={g} falhas={retrato.falhas} />
               </div>

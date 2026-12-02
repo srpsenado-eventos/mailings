@@ -4,7 +4,9 @@ import { redirect } from "next/navigation";
 import type { ReactElement } from "react";
 import { armazemPadrao, RetratoIlegivelError, type Armazem } from "@/lib/armazem";
 import { armazemEmBlob, clienteBlobPadrao } from "@/lib/armazem-blob";
+import { armazemConferenciasEmBlob, armazemConferenciasPadrao, HISTORICO_CONFERENCIAS_VAZIO, type ArmazemConferencias } from "@/lib/armazem-conferencias";
 import { armazemDecisoesEmBlob, armazemDecisoesPadrao, type ArmazemDecisoes } from "@/lib/armazem-decisoes";
+import type { HistoricoConferencias } from "@/lib/conferencia-final/tipos";
 import { HISTORICO_VAZIO, type HistoricoDecisoes } from "@/lib/decisoes";
 import { modoDoApp, type ModoApp } from "@/lib/modo";
 import { COOKIE_SESSAO, validarToken } from "@/lib/sessao";
@@ -21,7 +23,7 @@ export function Aviso({ titulo, texto, acao }: { titulo: string; texto: string; 
 }
 
 export type CargaRetrato =
-  | { retrato: Retrato; modo: ModoApp; podePublicar: boolean; decisoes: HistoricoDecisoes; avisoDecisoes?: string }
+  | { retrato: Retrato; modo: ModoApp; podePublicar: boolean; decisoes: HistoricoDecisoes; avisoDecisoes?: string; conferencias: HistoricoConferencias; avisoConferencias?: string }
   | { aviso: ReactElement };
 
 const AVISO_DECISOES_LOCAL =
@@ -40,6 +42,22 @@ async function carregarDecisoes(
   } catch (err) {
     console.error(`[${rota}] decisões não lidas:`, err instanceof Error ? err.message : "erro desconhecido");
     return { decisoes: HISTORICO_VAZIO, avisoDecisoes: modo === "web" ? AVISO_DECISOES_WEB : AVISO_DECISOES_LOCAL };
+  }
+}
+
+const AVISO_CONFERENCIAS_LOCAL =
+  "O arquivo .fiscal/conferencias-finais.json existe, mas não pôde ser lido: a página mostra a varredura sem as conferências finais.";
+const AVISO_CONFERENCIAS_WEB = "As conferências finais publicadas não puderam ser lidas: a página mostra a varredura sem elas.";
+
+/** Conferências finais (spec 2026-12-01 §5): ausentes ou ilegíveis valem como histórico vazio, esta com aviso e log técnico. */
+async function carregarConferencias(
+  armazem: ArmazemConferencias, modo: ModoApp, rota: string,
+): Promise<{ conferencias: HistoricoConferencias; avisoConferencias?: string }> {
+  try {
+    return { conferencias: await armazem.ler() };
+  } catch (err) {
+    console.error(`[${rota}] conferências não lidas:`, err instanceof Error ? err.message : "erro desconhecido");
+    return { conferencias: HISTORICO_CONFERENCIAS_VAZIO, avisoConferencias: modo === "web" ? AVISO_CONFERENCIAS_WEB : AVISO_CONFERENCIAS_LOCAL };
   }
 }
 
@@ -82,5 +100,7 @@ export async function carregarRetrato(rota: string): Promise<CargaRetrato> {
   }
   const armazemDecisoes = modo === "web" ? armazemDecisoesEmBlob(clienteBlobPadrao(token as string)) : armazemDecisoesPadrao();
   const decisoes = await carregarDecisoes(armazemDecisoes, modo, rota);
-  return { retrato, modo, podePublicar: modo === "local" && Boolean(token), ...decisoes };
+  const armazemConferencias = modo === "web" ? armazemConferenciasEmBlob(clienteBlobPadrao(token as string)) : armazemConferenciasPadrao();
+  const conferencias = await carregarConferencias(armazemConferencias, modo, rota);
+  return { retrato, modo, podePublicar: modo === "local" && Boolean(token), ...decisoes, ...conferencias };
 }

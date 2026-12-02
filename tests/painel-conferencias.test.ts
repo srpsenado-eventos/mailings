@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ConferenciaFinal, HistoricoConferencias } from "@/lib/conferencia-final/tipos";
-import { conferenciasPorGrupo, linhaDaConferencia } from "@/lib/painel-conferencias";
+import { conferenciasPorGrupo, linhaDaConferencia, textoDataHoraConferencia } from "@/lib/painel-conferencias";
 
 function conferencia(id: string, grupo: string, em: string, confirmados = 3, conferidos = 4): ConferenciaFinal {
   return {
@@ -35,5 +35,11 @@ describe("painel-conferencias", () => {
     const [g] = conferenciasPorGrupo(h);
     expect(g.maisRecente.id).toBe("c");
     expect(g.anteriores.map((x) => x.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("textoDataHoraConferencia", () => {
+  test("meia-noite em Brasília sai 00:00, nunca 24:00", () => {
+    expect(textoDataHoraConferencia("2026-12-02T03:00:00.000Z")).toBe("02/12 às 00:00");
   });
 });

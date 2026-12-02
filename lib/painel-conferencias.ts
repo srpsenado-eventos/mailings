@@ -23,7 +23,7 @@ export function conferenciasPorGrupo(h: HistoricoConferencias): ConferenciasDoGr
 }
 
 const FORMATO = new Intl.DateTimeFormat("pt-BR", {
-  day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
+  day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   timeZone: "America/Sao_Paulo",
 });
 

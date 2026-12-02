@@ -33,7 +33,7 @@
 
 ---
 
-### Tarefa 1: classificar o resultado da conferência
+### Task 1 (tarefa): classificar o resultado da conferência
 
 **Arquivos:**
 - Criar: `lib/conferencia-final/tipos.ts`, `lib/conferencia-final/classificar.ts`
@@ -66,7 +66,7 @@ export interface HistoricoConferencias { versao: 1; conferencias: ConferenciaFin
 - [ ] **Passo 4:** rodar de novo. Esperado: PASSA.
 - [ ] **Passo 5:** commit `feat: classificação da conferência final (spec 2026-12-01 §4)`.
 
-### Tarefa 2: CEP no ViaCEP
+### Task 2 (tarefa): CEP no ViaCEP
 
 **Arquivos:** criar `lib/conferencia-final/cep.ts`; teste `tests/conferencia-final-cep.test.ts`.
 
@@ -82,7 +82,7 @@ export interface HistoricoConferencias { versao: 1; conferencias: ConferenciaFin
 - [ ] **Passo 4:** rodar; PASSA.
 - [ ] **Passo 5:** commit `feat: conferência do CEP no ViaCEP (spec 2026-12-01 §4.1)`.
 
-### Tarefa 3: armazém das conferências
+### Task 3 (tarefa): armazém das conferências
 
 **Arquivos:** criar `lib/armazem-conferencias.ts`; modificar `lib/armazem-blob.ts` (constante); teste `tests/armazem-conferencias.test.ts`.
 
@@ -99,7 +99,7 @@ export interface HistoricoConferencias { versao: 1; conferencias: ConferenciaFin
 - [ ] **Passo 4:** rodar; PASSA.
 - [ ] **Passo 5:** commit `feat: registro das conferências finais em arquivo e Blob (spec 2026-12-01 §5)`.
 
-### Tarefa 4: o comando
+### Task 4 (tarefa): o comando
 
 **Arquivos:**
 - Criar: `lib/conferencia-final/executar.ts`, `lib/conferencia-final/saida.ts`, `scripts/conferencia-final.ts`
@@ -126,7 +126,7 @@ export interface HistoricoConferencias { versao: 1; conferencias: ConferenciaFin
 - [ ] **Passo 4:** rodar os testes; PASSA. `npm run conferencia-final` sem argumentos imprime o uso e sai 1.
 - [ ] **Passo 5:** commit `feat: comando conferencia-final (spec 2026-12-01 §3, §4 e §6)`.
 
-### Tarefa 5: publicação, `/conferencias` e linha no painel
+### Task 5 (tarefa): publicação, `/conferencias` e linha no painel
 
 **Arquivos:**
 - Criar: `lib/painel-conferencias.ts`, `app/conferencias/page.tsx`, `components/conferencias.tsx`
@@ -146,7 +146,7 @@ export interface HistoricoConferencias { versao: 1; conferencias: ConferenciaFin
 - [ ] **Passo 4:** `npm test`, `npm run typecheck` e `npm run build`; tudo verde.
 - [ ] **Passo 5:** commit `feat: conferências finais no painel, em /conferencias e na web (spec 2026-12-01 §7)`.
 
-### Tarefa 6: documentação
+### Task 6 (tarefa): documentação
 
 **Arquivos:** modificar `CLAUDE.md`.
 

@@ -7,6 +7,7 @@ import type { ContatoPlanilha, ResultadoAnalise, ResultadoContato, ResultadoGrup
 
 const EM = new Date("2026-12-02T18:05:00Z");
 const URL_FONTE = "https://fonte.example.gov.br/senadores";
+const LIDA_EM = "2026-12-02T18:06:30.000Z";
 
 function contato(nome: string, cargo: string, extra: Partial<ContatoPlanilha> = {}): ContatoPlanilha {
   return { nome, cargo, grupo: "Senadores", id: nome.length.toString(), ...extra };
@@ -24,9 +25,12 @@ function resultado(c: ContatoPlanilha, extra: Partial<ResultadoContato> = {}, es
   };
 }
 
-function analiseDe(contatos: ResultadoContato[], extra: Partial<ResultadoGrupo> = {}): ResultadoAnalise {
+function analiseDe(contatos: ResultadoContato[], extra: Partial<ResultadoGrupo> = {}, lidas: string[] = []): ResultadoAnalise {
   const grupo: ResultadoGrupo = { grupo: "Senadores", fonteUrl: URL_FONTE, semFonte: false, contatos, novos: [], ...extra };
-  return { arquivoNome: "x.xlsx", grupos: [grupo], resumo: {} as ResultadoAnalise["resumo"] };
+  const leituras = Object.fromEntries(
+    lidas.map((url) => [url, { url, lidaEm: LIDA_EM, conteudo: { url, textoLimpo: "", destaques: [], pessoas: [] } }]),
+  );
+  return { arquivoNome: "x.xlsx", grupos: [grupo], resumo: {} as ResultadoAnalise["resumo"], leituras };
 }
 
 const depsDeAnalise = {} as Dependencias;
@@ -64,13 +68,13 @@ describe("conferirGrupo", () => {
     const c = contato("Sicrano", "Ministro", { grupo: "Ministros de Estado" });
     expect(contatosDoGrupo([a, b, c], "Senadores")).toEqual([a, b]);
 
-    const d = deps(analiseDe([resultado(a), resultado(b)]));
+    const d = deps(analiseDe([resultado(a), resultado(b)], {}, [URL_FONTE]));
     const { conferencia } = await conferirGrupo(entrada([a, b, c]), d);
     expect(d.chamadas.mock.calls[0][1]).toEqual([a, { ...b, grupo: "Senadores" }]);
     expect(b.grupo).toBe("Ministros de Estado;Senadores");
     expect(conferencia.planilha).toEqual({ nome: "senadores.xlsx", contatosLidos: 3, contatosDoGrupo: 2 });
     expect(conferencia.id).toBe("Senadores#2026-12-02T18:05:00.000Z");
-    expect(conferencia.fontes).toEqual([{ url: URL_FONTE, lidaEm: "2026-12-02T18:05:00.000Z" }]);
+    expect(conferencia.fontes).toEqual([{ url: URL_FONTE, lidaEm: LIDA_EM }]);
   });
 
   it("CEP inexistente não muda o resultado da pessoa e conta no cabeçalho", async () => {
@@ -158,7 +162,7 @@ describe("conferirGrupo: fonte certa e fontes lidas", () => {
 
   it("grupo lido pela alternativa registra a alternativa, não a principal", async () => {
     const a = contato("Fulano de Tal", "Senador");
-    const analise = analiseDe([resultado(a)], { alternativa: { url: "https://alt.example.gov.br", urlPrincipal: URL_FONTE, motivoPrincipal: "HTTP 500" } });
+    const analise = analiseDe([resultado(a)], { alternativa: { url: "https://alt.example.gov.br", urlPrincipal: URL_FONTE, motivoPrincipal: "HTTP 500" } }, ["https://alt.example.gov.br"]);
     const { conferencia } = await conferirGrupo(entrada([a]), deps(analise));
     expect(conferencia.fontes.map((f) => f.url)).toEqual(["https://alt.example.gov.br"]);
   });
@@ -168,7 +172,7 @@ describe("conferirGrupo: fonte certa e fontes lidas", () => {
     const b = contato("Beltrana", "Senadora");
     const lida = resultado(a, { fonteUrl: "https://ind-a.example.gov.br", alternativa: { url: "https://ind-a-alt.example.gov.br", urlPrincipal: "https://ind-a.example.gov.br", motivoPrincipal: "HTTP 500" } });
     const caida = resultado(b, { fonteUrl: "https://ind-b.example.gov.br", semaforo: "indeterminado", comparacoes: [{ campo: "nome", valorPlanilha: "Beltrana", situacao: "nao_verificado" }] });
-    const { conferencia } = await conferirGrupo(entrada([a, b]), deps(analiseDe([lida, caida], { fonteUrl: undefined })));
+    const { conferencia } = await conferirGrupo(entrada([a, b]), deps(analiseDe([lida, caida], { fonteUrl: undefined }, ["https://ind-a-alt.example.gov.br"])));
     expect(conferencia.fontes.map((f) => f.url)).toEqual(["https://ind-a-alt.example.gov.br"]);
   });
 
@@ -178,5 +182,84 @@ describe("conferirGrupo: fonte certa e fontes lidas", () => {
     expect(falha).toBeInstanceOf(GrupoDesconhecidoError);
     expect((falha as GrupoDesconhecidoError).codigo).toBe(2);
     expect(d.chamadas).not.toHaveBeenCalled();
+  });
+});
+
+describe("conferirGrupo com o analisar real: leitura parcial e fontes lidas", () => {
+  const PRIMARIA = "https://stm.example.jus.br/ministros";
+  const SECUNDARIA = "https://stm.example.jus.br/convocados";
+  const GRUPO = "Ministros do STM";
+
+  function depsComFontes(falha: "primaria" | "secundaria" | "nenhuma"): Dependencias {
+    return {
+      resolverFonte: () => ({
+        grupoCanonico: GRUPO,
+        fontes: [{ url: PRIMARIA, ativo: true }, { url: SECUNDARIA, ativo: true }],
+        fontesIndividuais: [],
+        sugestoes: [],
+      }),
+      raspar: async (f) => {
+        if ((falha === "primaria" && f.url === PRIMARIA) || (falha === "secundaria" && f.url === SECUNDARIA)) {
+          throw new Error("HTTP 500");
+        }
+        const pessoas = f.url === PRIMARIA
+          ? [{ nome: "Fulano de Tal", cargo: "Ministro do Superior Tribunal Militar", origem: "pagina" as const }]
+          : [{ nome: "Ciclano Souza", cargo: "Ministro do Superior Tribunal Militar", origem: "pagina" as const }];
+        return { url: f.url, textoLimpo: pessoas.map((p) => `${p.nome} ${p.cargo}`).join(" "), destaques: [], pessoas };
+      },
+      extrairComposicao: async () => [],
+    };
+  }
+
+  function relogio(): () => Date {
+    let n = 0;
+    return () => new Date(Date.parse("2026-12-02T18:05:00.000Z") + 1000 * n++);
+  }
+
+  const doStm = (nome: string) => contato(nome, "Ministro do Superior Tribunal Militar", { grupo: GRUPO });
+
+  it("contato não casado com Dr. no nome sai não verificado na leitura parcial", async () => {
+    const a = doStm("Fulano de Tal");
+    const b = doStm("Dr. Beltrano Silva");
+    const { conferencia } = await conferirGrupo(entrada([a, b], { grupo: GRUPO }), {
+      analisar: analisarDeVerdade, depsAnalise: depsComFontes("secundaria"), consultarCep: async () => ({ cep: "x" }), agora: relogio(),
+    });
+    expect(conferencia.pessoas[0].resultado).toBe("Confirmado no cargo");
+    expect(conferencia.pessoas[1].resultado).toBe("Não verificado");
+    expect(conferencia.pessoas[1].nomeNaFonte).toBeUndefined();
+    expect(conferencia.fontes.map((f) => f.url)).toEqual([PRIMARIA]);
+  });
+
+  it("primária que falhou fica fora; a secundária lida entra, com a hora da leitura", async () => {
+    const a = doStm("Ciclano Souza");
+    const b = doStm("Fulano de Tal");
+    const { conferencia } = await conferirGrupo(entrada([a, b], { grupo: GRUPO }), {
+      analisar: analisarDeVerdade, depsAnalise: depsComFontes("primaria"), consultarCep: async () => ({ cep: "x" }), agora: relogio(),
+    });
+    expect(conferencia.fontes.map((f) => f.url)).toEqual([SECUNDARIA]);
+    expect(conferencia.fontes[0].lidaEm).not.toBe(conferencia.em);
+    expect(Date.parse(conferencia.fontes[0].lidaEm)).toBeGreaterThan(Date.parse(conferencia.em));
+  });
+
+  it("primária e secundária lidas entram as duas, sem repetir", async () => {
+    const a = doStm("Fulano de Tal");
+    const b = doStm("Ciclano Souza");
+    const { conferencia } = await conferirGrupo(entrada([a, b], { grupo: GRUPO }), {
+      analisar: analisarDeVerdade, depsAnalise: depsComFontes("nenhuma"), consultarCep: async () => ({ cep: "x" }), agora: relogio(),
+    });
+    expect(conferencia.fontes.map((f) => f.url)).toEqual([PRIMARIA, SECUNDARIA]);
+  });
+
+  it("primária lida que casou menos da metade (fora da memória) continua registrada como lida", async () => {
+    const depsUmaFonte: Dependencias = {
+      ...depsComFontes("nenhuma"),
+      resolverFonte: () => ({ grupoCanonico: GRUPO, fontes: [{ url: PRIMARIA, ativo: true }], fontesIndividuais: [], sugestoes: [] }),
+    };
+    const contatos = [doStm("Fulano de Tal"), doStm("Outro Nome Um"), doStm("Outro Nome Dois")];
+    const { conferencia } = await conferirGrupo(entrada(contatos, { grupo: GRUPO }), {
+      analisar: analisarDeVerdade, depsAnalise: depsUmaFonte, consultarCep: async () => ({ cep: "x" }), agora: relogio(),
+    });
+    expect(conferencia.pessoas.map((p) => p.resultado)).toEqual(["Confirmado no cargo", "Fora do cargo", "Fora do cargo"]);
+    expect(conferencia.fontes.map((f) => f.url)).toEqual([PRIMARIA]);
   });
 });

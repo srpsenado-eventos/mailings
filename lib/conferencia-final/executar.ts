@@ -1,12 +1,11 @@
 // Conferência final: junta a leitura da varredura, a classificação e a conferência do CEP
 // (spec 2026-12-01 §3, §4 e §4.1). Sem entrada e saída de arquivo: tudo injetado.
 
-import { modoDoGrupo } from "../agrupador";
+import { grupoDoAgrupador, modoDoGrupo } from "../agrupador";
 import type { analisar, Dependencias } from "../analise";
-import { grupoDoAgrupador } from "../agrupador";
 import { resolverGrupoEFonte } from "../catalogo";
 import { mesmoGrupo } from "../convidados/grupo";
-import type { ContatoPlanilha, ResultadoContato, ResultadoGrupo } from "../types";
+import type { ContatoPlanilha, ResultadoAnalise, ResultadoContato, ResultadoGrupo } from "../types";
 import { cepDoEndereco, conferirCeps, type ConsultaCep } from "./cep";
 import { classificarContato, contarConferencia, naFonteSemContato } from "./classificar";
 import type { ConferenciaFinal, PessoaConferida, PessoaNaFonte } from "./tipos";
@@ -71,22 +70,38 @@ function contatosAnalisados(grupos: readonly ResultadoGrupo[]): ContatoDoGrupo[]
   return grupos.flatMap((g) => g.contatos.map((r) => ({ r, g })));
 }
 
-/** A página individual foi lida com conteúdo hoje: trouxe a pessoa ou provou que ela não está. */
-function individualLida(r: ResultadoContato): boolean {
-  if (r.leituraDe) return false;
-  const nome = r.comparacoes.find((c) => c.campo === "nome");
-  return r.possivelSaida === true || nome?.situacao === "confere" || nome?.situacao === "divergente";
+/** Hora em que cada URL terminou de ser lida hoje, e se trouxe alguém (`raspar` sem erro). */
+type RelogioDeLeitura = Map<string, { lidaEm: string; comPessoas: boolean }>;
+
+/** Envolve o `raspar` para anotar a hora real de cada leitura que deu certo. */
+function anotarLeituras(depsAnalise: Dependencias, agora: () => Date): { deps: Dependencias; relogio: RelogioDeLeitura } {
+  const relogio: RelogioDeLeitura = new Map();
+  const raspar: Dependencias["raspar"] = async (fonte) => {
+    const conteudo = await depsAnalise.raspar(fonte);
+    relogio.set(fonte.url, { lidaEm: agora().toISOString(), comPessoas: conteudo.pessoas.length > 0 });
+    return conteudo;
+  };
+  return { deps: { ...depsAnalise, raspar }, relogio };
 }
 
-function fontesLidas(grupos: readonly ResultadoGrupo[], lidaEm: string): { url: string; lidaEm: string }[] {
-  const urls = new Set<string>();
-  for (const g of grupos) {
-    if (g.fonteUrl && !g.semFonte && !g.fonteInacessivel) urls.add(g.alternativa?.url ?? g.fonteUrl);
-    for (const r of g.contatos) {
-      if (r.fonteUrl && r.fonteUrl !== g.fonteUrl && individualLida(r)) urls.add(r.alternativa?.url ?? r.fonteUrl);
-    }
+/**
+ * URLs lidas de fato hoje (spec 2026-12-01 §5): as leituras boas que a análise devolve (primárias,
+ * secundárias, individuais e a alternativa, quando foi ela), mais a primária lida que casou menos da
+ * metade dos contatos, que a análise não guarda na memória mas foi lida. A URL que falhou fica de
+ * fora. A hora é a do fim da leitura; sem ela, a da análise.
+ */
+function fontesLidas(analise: ResultadoAnalise, relogio: RelogioDeLeitura): { url: string; lidaEm: string }[] {
+  const porUrl = new Map<string, string>();
+  for (const l of Object.values(analise.leituras ?? {})) {
+    if (!porUrl.has(l.url)) porUrl.set(l.url, relogio.get(l.url)?.lidaEm ?? l.lidaEm);
   }
-  return [...urls].map((url) => ({ url, lidaEm }));
+  for (const g of analise.grupos) {
+    if (!g.fonteUrl || g.semFonte || g.fonteInacessivel) continue;
+    const url = g.alternativa?.url ?? g.fonteUrl;
+    const lida = relogio.get(url);
+    if (lida?.comPessoas && !porUrl.has(url)) porUrl.set(url, lida.lidaEm);
+  }
+  return [...porUrl].map(([url, lidaEm]) => ({ url, lidaEm }));
 }
 
 function semDuplicar(pessoas: readonly PessoaNaFonte[]): PessoaNaFonte[] {
@@ -116,7 +131,8 @@ export async function conferirGrupo(
   if (doGrupo.length === 0) throw new GrupoSemContatosError(e.grupo, e.arquivoNome);
 
   const em = deps.agora();
-  const analise = await deps.analisar(e.arquivoNome, comoDoGrupo(doGrupo, e.grupo), deps.depsAnalise);
+  const { deps: depsAnalise, relogio } = anotarLeituras(deps.depsAnalise, deps.agora);
+  const analise = await deps.analisar(e.arquivoNome, comoDoGrupo(doGrupo, e.grupo), depsAnalise);
   const analisados = contatosAnalisados(analise.grupos);
 
   const ceps = analisados.map(({ r }) => (r.contato.endereco ? cepDoEndereco(r.contato.endereco) : undefined));
@@ -132,7 +148,7 @@ export async function conferirGrupo(
     id: `${e.grupo}#${emIso}`,
     grupo: e.grupo,
     em: emIso,
-    fontes: fontesLidas(analise.grupos, emIso),
+    fontes: fontesLidas(analise, relogio),
     planilha: { nome: e.arquivoNome, contatosLidos: e.contatos.length, contatosDoGrupo: doGrupo.length },
     ...(e.conferidoPor ? { conferidoPor: e.conferidoPor } : {}),
     ...(e.observacao ? { observacao: e.observacao } : {}),

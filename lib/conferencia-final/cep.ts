@@ -4,7 +4,8 @@ import type { SituacaoCep } from "./tipos";
 
 export type ConsultaCep = (cep: string) => Promise<unknown>;
 
-const PADRAO_CEP = /\d{2}\.?\d{3}-?\d{3}/g;
+// Bordas: um número de 9 dígitos ou mais (telefone, por exemplo) nunca vira CEP.
+const PADRAO_CEP = /(?<!\d)\d{2}\.?\d{3}-?\d{3}(?!\d)/g;
 const TEMPO_LIMITE_MS = 10_000;
 const PAUSA_PADRAO_MS = 150;
 

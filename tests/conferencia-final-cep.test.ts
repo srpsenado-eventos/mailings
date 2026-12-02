@@ -8,6 +8,10 @@ describe("cepDoEndereco", () => {
   it("aceita CEP com ponto e traço", () => {
     expect(cepDoEndereco("Praça X, 70.160-900")).toBe("70160900");
   });
+  it("número de 9 dígitos ou mais depois do CEP não vira CEP", () => {
+    expect(cepDoEndereco("Praça X, 70160-900, tel. 61999990000")).toBe("70160900");
+    expect(cepDoEndereco("Ramal 123456789")).toBeUndefined();
+  });
   it("sem CEP devolve undefined", () => {
     expect(cepDoEndereco("Praça X, sem número")).toBeUndefined();
   });

@@ -2,15 +2,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { analisar, type Dependencias } from "../lib/analise";
-import {
-  acrescentarConferencia,
-  armazemConferenciasPadrao,
-  CAMINHO_CONFERENCIAS_PADRAO,
-  ConferenciasIlegiveisError,
-} from "../lib/armazem-conferencias";
+import { armazemConferenciasPadrao, CAMINHO_CONFERENCIAS_PADRAO } from "../lib/armazem-conferencias";
 import { resolverGrupoEFonte } from "../lib/catalogo";
 import { consultaViaCep } from "../lib/conferencia-final/cep";
 import { conferirGrupo, GrupoDesconhecidoError, GrupoSemContatosError, GrupoSemFonteError } from "../lib/conferencia-final/executar";
+import { ConferenciasNaoLidasError, conferirERegistrar } from "../lib/conferencia-final/registrar";
 import { gerarPlanilhaConferencia, nomeArquivoConferencia } from "../lib/conferencia-final/saida";
 import { abrirSessao } from "../lib/navegador";
 import { lerPlanilha } from "../lib/planilha";
@@ -58,43 +54,34 @@ async function executar(opcoes: Opcoes): Promise<void> {
   const contatos = lerPlanilha(bruto.buffer.slice(bruto.byteOffset, bruto.byteOffset + bruto.byteLength) as ArrayBuffer);
 
   // O registro é lido antes de conferir: ilegível para aqui, sem gravar nada (spec §5).
-  const armazem = armazemConferenciasPadrao();
-  let historico;
-  try {
-    historico = await armazem.ler();
-  } catch (e) {
-    if (e instanceof ConferenciasIlegiveisError || e instanceof SyntaxError) {
-      throw new FalhaDeLeitura(`O arquivo ${CAMINHO_CONFERENCIAS_PADRAO.replace(/\\/g, "/")} não pôde ser lido; nada foi gravado.`);
-    }
-    throw e;
-  }
-
-  const sessao = abrirSessao();
-  let resultado;
-  try {
-    const depsAnalise: Dependencias = {
-      resolverFonte: (grupo) => resolverGrupoEFonte(grupo),
-      raspar: comRepeticao((fonte) => rasparFonte(fonte, { ...RASPADORES_PADRAO, porJanela: (url, o) => sessao.raspar(url, o) })),
-      // Composição pela IA não é fonte oficial; sem memória de leitura (spec §4).
-      extrairComposicao: async () => [],
-    };
-    resultado = await conferirGrupo(
-      {
-        arquivoNome: basename(caminho),
-        contatos,
-        grupo: opcoes.grupo,
-        ...(opcoes.por ? { conferidoPor: opcoes.por } : {}),
-        ...(opcoes.observacao ? { observacao: opcoes.observacao } : {}),
-        excluirCargo: opcoes.excluirCargo,
-      },
-      { analisar, depsAnalise, consultarCep: consultaViaCep, agora: () => new Date() },
-    );
-  } finally {
-    await sessao.fechar();
-  }
-
-  const { conferencia, ceps } = resultado;
-  await armazem.gravar(acrescentarConferencia(historico, conferencia));
+  const { conferencia, ceps } = await conferirERegistrar(
+    armazemConferenciasPadrao(),
+    async () => {
+      const sessao = abrirSessao();
+      try {
+        const depsAnalise: Dependencias = {
+          resolverFonte: (grupo) => resolverGrupoEFonte(grupo),
+          raspar: comRepeticao((fonte) => rasparFonte(fonte, { ...RASPADORES_PADRAO, porJanela: (url, o) => sessao.raspar(url, o) })),
+          // Composição pela IA não é fonte oficial; sem memória de leitura (spec §4).
+          extrairComposicao: async () => [],
+        };
+        return await conferirGrupo(
+          {
+            arquivoNome: basename(caminho),
+            contatos,
+            grupo: opcoes.grupo,
+            ...(opcoes.por ? { conferidoPor: opcoes.por } : {}),
+            ...(opcoes.observacao ? { observacao: opcoes.observacao } : {}),
+            excluirCargo: opcoes.excluirCargo,
+          },
+          { analisar, depsAnalise, consultarCep: consultaViaCep, agora: () => new Date() },
+        );
+      } finally {
+        await sessao.fechar();
+      }
+    },
+    CAMINHO_CONFERENCIAS_PADRAO.replace(/\\/g, "/"),
+  );
 
   const pasta = resolve(raiz, PASTA_SAIDA);
   mkdirSync(pasta, { recursive: true });
@@ -113,8 +100,6 @@ async function executar(opcoes: Opcoes): Promise<void> {
   console.log(`Planilha: ${arquivo}`);
 }
 
-class FalhaDeLeitura extends Error {}
-
 async function principal(): Promise<number> {
   try {
     await executar(lerArgumentos(process.argv.slice(2)));
@@ -128,7 +113,7 @@ async function principal(): Promise<number> {
       console.error(e.message);
       return 1;
     }
-    if (e instanceof FalhaDeLeitura || e instanceof GrupoSemContatosError) {
+    if (e instanceof ConferenciasNaoLidasError || e instanceof GrupoSemContatosError) {
       console.error(e.message);
       return 1;
     }
